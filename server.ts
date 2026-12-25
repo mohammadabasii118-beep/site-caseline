@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -24,7 +24,9 @@ import type {
   UserAccount,
 } from './src/types/store.ts';
 import {
+  assertSafeDataPath,
   createAuthoritativeOrder,
+  DATA_DIR,
   externalizeImagesInDb,
   externalizeProductImages,
   getAdminStateSnapshot,
@@ -60,7 +62,7 @@ import {
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Ephemeral in-memory session signing/storage (no hardcoded secrets)
+// Session storage (user sessions in memory; admin session SHA-256 hashes persisted in data/admin-sessions.json)
 interface SessionRecord {
   role: 'admin' | 'user';
   userId?: string;
@@ -68,14 +70,114 @@ interface SessionRecord {
 }
 
 const sessions = new Map<string, SessionRecord>();
-const ADMIN_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ADMIN_COOKIE_NAME = 'caseline_admin_session';
+const ADMIN_SESSIONS_FILE = path.resolve(DATA_DIR, 'admin-sessions.json');
+const ADMIN_SESSIONS_TEMP = path.resolve(DATA_DIR, 'admin-sessions.json.tmp');
+
+// Maps SHA-256(token) -> expiresAt for persistent admin sessions across PM2 restarts
+const persistedAdminSessionHashes = new Map<string, number>();
+
+function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function loadPersistedAdminSessions(): void {
+  try {
+    assertSafeDataPath(ADMIN_SESSIONS_FILE);
+    if (!fs.existsSync(ADMIN_SESSIONS_FILE)) return;
+    const raw = fs.readFileSync(ADMIN_SESSIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Array<{ hash?: string; expiresAt?: number }>;
+    const now = Date.now();
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (
+          entry &&
+          typeof entry.hash === 'string' &&
+          typeof entry.expiresAt === 'number' &&
+          entry.expiresAt > now
+        ) {
+          persistedAdminSessionHashes.set(entry.hash, entry.expiresAt);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt/missing session file
+  }
+}
+
+function savePersistedAdminSessions(): void {
+  try {
+    assertSafeDataPath(ADMIN_SESSIONS_FILE);
+    assertSafeDataPath(ADMIN_SESSIONS_TEMP);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const list: Array<{ hash: string; expiresAt: number }> = [];
+    for (const [hash, expiresAt] of persistedAdminSessionHashes.entries()) {
+      if (expiresAt > now) {
+        list.push({ hash, expiresAt });
+      } else {
+        persistedAdminSessionHashes.delete(hash);
+      }
+    }
+    fs.writeFileSync(ADMIN_SESSIONS_TEMP, JSON.stringify(list), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(ADMIN_SESSIONS_TEMP, ADMIN_SESSIONS_FILE);
+  } catch {
+    // keep running even if disk write briefly fails
+  }
+}
+
+loadPersistedAdminSessions();
 
 function createSession(role: 'admin' | 'user', userId?: string): string {
   const token = randomBytes(32).toString('hex');
   const ttl = role === 'admin' ? ADMIN_SESSION_TTL_MS : USER_SESSION_TTL_MS;
-  sessions.set(token, { role, userId, expiresAt: Date.now() + ttl });
+  const expiresAt = Date.now() + ttl;
+  sessions.set(token, { role, userId, expiresAt });
+  if (role === 'admin') {
+    persistedAdminSessionHashes.set(hashSessionToken(token), expiresAt);
+    savePersistedAdminSessions();
+  }
   return token;
+}
+
+function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
+  const isHttps =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    IS_PROD;
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `Max-Age=${maxAgeSec}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=None',
+    'Partitioned',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearAdminSessionCookie(req: Request, res: Response): void {
+  const isHttps =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    IS_PROD;
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=`,
+    'Max-Age=0',
+    'Path=/',
+    'HttpOnly',
+    'SameSite=None',
+    'Partitioned',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 function getBearerToken(req: Request): string | null {
@@ -85,21 +187,101 @@ function getBearerToken(req: Request): string | null {
   return token || null;
 }
 
+function getCookieToken(req: Request, name: string): string | null {
+  const raw = req.headers.cookie;
+  if (!raw) return null;
+  const pairs = raw.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx <= 0) continue;
+    const key = pair.slice(0, idx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(pair.slice(idx + 1).trim()) || null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function isSameOriginRequest(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser or same-origin navigation
+  const host = (
+    (Array.isArray(req.headers['x-forwarded-host'])
+      ? req.headers['x-forwarded-host'][0]
+      : req.headers['x-forwarded-host']) ||
+    req.headers.host ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!host) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
 function getValidSession(req: Request): SessionRecord | null {
   const token = getBearerToken(req);
-  if (!token) return null;
-  const record = sessions.get(token);
-  if (!record) return null;
-  if (Date.now() > record.expiresAt) {
-    sessions.delete(token);
+  if (token) {
+    const record = sessions.get(token);
+    if (record) {
+      if (Date.now() > record.expiresAt) {
+        sessions.delete(token);
+      } else {
+        return record;
+      }
+    }
+    const hashed = hashSessionToken(token);
+    const exp = persistedAdminSessionHashes.get(hashed);
+    if (exp && exp > Date.now()) {
+      return { role: 'admin', expiresAt: exp };
+    }
     return null;
   }
-  return record;
+  return null;
+}
+
+function getValidAdminAuth(req: Request): { ok: boolean; viaCookie: boolean } {
+  const bearer = getValidSession(req);
+  if (bearer && bearer.role === 'admin') {
+    return { ok: true, viaCookie: false };
+  }
+  const cookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
+  if (cookieToken) {
+    const hashed = hashSessionToken(cookieToken);
+    const exp = persistedAdminSessionHashes.get(hashed);
+    if (exp && exp > Date.now()) {
+      return { ok: true, viaCookie: true };
+    }
+    persistedAdminSessionHashes.delete(hashed);
+  }
+  return { ok: false, viaCookie: false };
 }
 
 function revokeSession(req: Request): void {
-  const token = getBearerToken(req);
-  if (token) sessions.delete(token);
+  const bearer = getBearerToken(req);
+  if (bearer) {
+    sessions.delete(bearer);
+    const hashed = hashSessionToken(bearer);
+    if (persistedAdminSessionHashes.delete(hashed)) {
+      savePersistedAdminSessions();
+    }
+  }
+  const cookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
+  if (cookieToken) {
+    sessions.delete(cookieToken);
+    const hashed = hashSessionToken(cookieToken);
+    if (persistedAdminSessionHashes.delete(hashed)) {
+      savePersistedAdminSessions();
+    }
+  }
 }
 
 setInterval(() => {
@@ -156,9 +338,18 @@ function getAdminConfigState(db: ServerDatabaseSchema): {
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  const session = getValidSession(req);
-  if (!session || session.role !== 'admin') {
+  const auth = getValidAdminAuth(req);
+  if (!auth.ok) {
     res.status(401).json({ error: 'دسترسی غیرمجاز. لطفاً دوباره وارد پنل مدیریت شوید.' });
+    return;
+  }
+  if (
+    auth.viaCookie &&
+    req.method !== 'GET' &&
+    req.method !== 'HEAD' &&
+    !isSameOriginRequest(req)
+  ) {
+    res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
     return;
   }
   next();
@@ -601,6 +792,11 @@ app.get('/api/admin/status', async (_req, res) => {
   res.json(getAdminConfigState(db));
 });
 
+app.get('/api/admin/session', (req, res) => {
+  const auth = getValidAdminAuth(req);
+  res.json({ authenticated: auth.ok });
+});
+
 app.post('/api/admin/setup', async (req, res) => {
   if (!checkRateLimit(req, res, 'admin-setup', 10)) return;
   const password =
@@ -632,6 +828,7 @@ app.post('/api/admin/setup', async (req, res) => {
   }
 
   const token = createSession('admin');
+  setAdminSessionCookie(req, res, token);
   res.status(201).json({ ok: true, token, source: 'db' });
 });
 
@@ -673,11 +870,13 @@ app.post('/api/admin/login', async (req, res) => {
   }
 
   const token = createSession('admin');
+  setAdminSessionCookie(req, res, token);
   res.json({ ok: true, token, source });
 });
 
 app.post('/api/admin/logout', (req, res) => {
   revokeSession(req);
+  clearAdminSessionCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -1268,6 +1467,13 @@ app.get('/api/admin/telegram/config', requireAdmin, async (_req, res) => {
 app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
   const raw = req.body || {};
   const botToken = typeof raw.botToken === 'string' ? raw.botToken.trim().slice(0, 220) : '';
+  if (botToken && !botToken.includes(':')) {
+    res.status(400).json({
+      error:
+        'فرمت توکن ربات تلگرام معتبر نیست (ممکن است مرورگر رمز پنل مدیریت را خودکار در کادر توکن پر کرده باشد).',
+    });
+    return;
+  }
   const channelId = typeof raw.channelId === 'string' ? raw.channelId.trim().slice(0, 120) : '';
   const enabled = Boolean(raw.enabled);
   const publishMode = raw.publishMode === 'published' ? 'published' : 'draft';

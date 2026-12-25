@@ -358,6 +358,14 @@ export function AdminTelegramBotManager({
 
   const handleSaveAndRestart = async () => {
     setFeedback(null);
+    const trimmedToken = botToken.trim();
+    if (trimmedToken && !trimmedToken.includes(':')) {
+      setFeedback({
+        type: 'error',
+        text: 'فرمت توکن ربات تلگرام معتبر نیست (ممکن است مرورگر رمز پنل مدیریت را خودکار در این کادر پر کرده باشد).',
+      });
+      return;
+    }
     if (!useDirectConnection && proxyUrl.trim() && !detectedProxy.valid) {
       setFeedback({
         type: 'error',
@@ -629,12 +637,16 @@ export function AdminTelegramBotManager({
             <div className="relative">
               <input
                 id="tg-bot-token"
+                name="caseline_tg_bot_token"
                 type={showToken ? 'text' : 'password'}
                 dir="ltr"
                 value={botToken}
                 onChange={(e) => setBotToken(e.target.value)}
                 placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                autoComplete="off"
+                autoComplete="new-password"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
                 className="w-full h-10 pl-10 pr-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none text-xs sm:text-sm font-mono text-left text-slate-800"
               />
               <button
@@ -817,7 +829,15 @@ export function AdminTelegramBotManager({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold">تشخیص خودکار لینک:</span>
-              <span className="font-mono font-semibold" dir="ltr">
+              <span
+                className="font-semibold"
+                dir={
+                  detectedProxy.protocol === 'unknown' ||
+                  detectedProxy.protocol === 'direct'
+                    ? 'rtl'
+                    : 'ltr'
+                }
+              >
                 {detectedProxy.label}
               </span>
             </div>

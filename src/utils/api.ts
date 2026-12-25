@@ -104,7 +104,11 @@ async function apiRequest<T>(
     headers.Authorization = `Bearer ${userToken}`;
   }
 
-  const response = await fetch(url, { ...options, headers });
+  const response = await fetch(url, {
+    ...options,
+    headers,
+    credentials: 'same-origin',
+  });
   const text = await response.text();
   let data: unknown = null;
   if (text) {
@@ -279,6 +283,10 @@ export const authApi = {
 export const adminApi = {
   getStatus(): Promise<AdminStatusResponse> {
     return apiRequest('/api/admin/status');
+  },
+
+  checkSession(): Promise<{ authenticated: boolean }> {
+    return apiRequest('/api/admin/session');
   },
 
   async setup(password: string): Promise<{ ok: boolean; token: string; source: 'db' }> {

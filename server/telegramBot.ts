@@ -26,6 +26,7 @@ import {
   mutateDb,
   saveUploadedBuffer,
 } from './storeDb.ts';
+import { getVariantStockKey } from '../src/utils/productHelpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1125,28 +1126,47 @@ function doesPostMatchChannel(
 // Smart Persian Caption Parser
 // ==========================================
 
+function normalizePersianText(input: string): string {
+  return toEnglishDigits(String(input || ''))
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/[\u064B-\u065F\u0670]/g, '') // strip harakat/diacritics e.g. بُرگندی -> برگندی
+    .replace(/\u200c/g, '‌');
+}
+
 const COLOR_DICTIONARY: Array<{ keywords: string[]; color: ProductColor }> = [
-  { keywords: ['آبی کاربنی', 'کاربنی'], color: { name: 'آبی کاربنی', hex: '#1E3A8A' } },
-  { keywords: ['آبی یخی', 'یخی'], color: { name: 'آبی یخی', hex: '#93C5FD' } },
-  { keywords: ['سرمه‌ای', 'سرمه ای', 'سرمه'], color: { name: 'سرمه‌ای', hex: '#1E293B' } },
-  { keywords: ['آبی'], color: { name: 'آبی', hex: '#2563EB' } },
+  { keywords: ['خاکستری دارک', 'دارک گری', 'dark gray', 'dark grey'], color: { name: 'خاکستری دارک', hex: '#4B5563' } },
+  { keywords: ['تیتانیوم صحرایی', 'صحرایی', 'desert titanium'], color: { name: 'تیتانیوم صحرایی', hex: '#C2A88D' } },
+  { keywords: ['تیتانیوم طبیعی', 'natural titanium', 'تیتانیوم'], color: { name: 'تیتانیوم', hex: '#94A3B8' } },
+  { keywords: ['آبی کاربنی', 'کاربنی', 'cobalt'], color: { name: 'آبی کاربنی', hex: '#1E3A8A' } },
+  { keywords: ['آبی آسمانی', 'sky blue'], color: { name: 'آبی آسمانی', hex: '#38BDF8' } },
+  { keywords: ['آبی یخی', 'یخی', 'ice blue'], color: { name: 'آبی یخی', hex: '#93C5FD' } },
+  { keywords: ['سرمه‌ای', 'سرمه ای', 'سرمه', 'navy'], color: { name: 'سرمه‌ای', hex: '#1E293B' } },
+  { keywords: ['آبی تیره', 'dark blue'], color: { name: 'آبی تیره', hex: '#1D4ED8' } },
+  { keywords: ['آبی', 'blue'], color: { name: 'آبی', hex: '#2563EB' } },
+  { keywords: ['زغالی', 'نوک مدادی', 'charcoal', 'graphite'], color: { name: 'زغالی', hex: '#374151' } },
   { keywords: ['مشکی', 'سیاه', 'black'], color: { name: 'مشکی', hex: '#111827' } },
   { keywords: ['سفید', 'white'], color: { name: 'سفید', hex: '#F8FAFC' } },
-  { keywords: ['شفاف', 'بیرنگ', 'بی‌رنگ', 'کلیر', 'clear'], color: { name: 'شفاف', hex: '#E2E8F0' } },
-  { keywords: ['تیتانیوم صحرایی', 'صحرایی'], color: { name: 'تیتانیوم صحرایی', hex: '#C2A88D' } },
-  { keywords: ['تیتانیوم طبیعی', 'تیتانیوم'], color: { name: 'تیتانیوم', hex: '#94A3B8' } },
-  { keywords: ['قرمز', 'red'], color: { name: 'قرمز', hex: '#DC2626' } },
+  { keywords: ['شفاف', 'بیرنگ', 'بی رنگ', 'بی‌رنگ', 'کلیر', 'clear'], color: { name: 'شفاف', hex: '#E2E8F0' } },
+  { keywords: ['برگندی', 'آلبالویی', 'گیلاسی', 'مارون', 'burgundy', 'maroon', 'wine', 'cherry'], color: { name: 'برگندی', hex: '#7F1D1D' } },
   { keywords: ['زرشکی'], color: { name: 'زرشکی', hex: '#9F1239' } },
-  { keywords: ['سبز یشمی', 'یشمی'], color: { name: 'سبز یشمی', hex: '#0F766E' } },
+  { keywords: ['قرمز', 'red'], color: { name: 'قرمز', hex: '#DC2626' } },
+  { keywords: ['سبز یشمی', 'یشمی', 'emerald', 'teal'], color: { name: 'سبز یشمی', hex: '#0F766E' } },
+  { keywords: ['سبز زیتونی', 'زیتونی', 'olive'], color: { name: 'زیتونی', hex: '#4D7C0F' } },
+  { keywords: ['سبز سدری', 'نعنایی', 'mint', 'sage'], color: { name: 'سبز سدری', hex: '#6EE7B7' } },
   { keywords: ['سبز', 'green'], color: { name: 'سبز', hex: '#16A34A' } },
-  { keywords: ['زرد', 'yellow'], color: { name: 'زرد', hex: '#EAB308' } },
+  { keywords: ['زرد', 'لیمویی', 'yellow', 'lemon'], color: { name: 'زرد', hex: '#EAB308' } },
   { keywords: ['نارنجی', 'orange'], color: { name: 'نارنجی', hex: '#EA580C' } },
-  { keywords: ['صورتی', 'pink'], color: { name: 'صورتی', hex: '#EC4899' } },
-  { keywords: ['بنفش', 'یاسی', 'purple'], color: { name: 'بنفش', hex: '#7C3AED' } },
-  { keywords: ['طوسی', 'خاکستری', 'دودی', 'gray', 'grey'], color: { name: 'خاکستری', hex: '#64748B' } },
+  { keywords: ['هلویی', 'مرجانی', 'peach', 'coral'], color: { name: 'هلویی', hex: '#FB7185' } },
+  { keywords: ['صورتی', 'pink-pink', 'pink'], color: { name: 'صورتی', hex: '#EC4899' } },
+  { keywords: ['یاسی', 'اسطوخودوس', 'lavender', 'lilac'], color: { name: 'یاسی', hex: '#C084FC' } },
+  { keywords: ['بنفش', 'purple', 'violet'], color: { name: 'بنفش', hex: '#7C3AED' } },
+  { keywords: ['طوسی', 'خاکستری', 'دودی', 'موشی', 'gray', 'grey'], color: { name: 'خاکستری', hex: '#64748B' } },
   { keywords: ['نقره‌ای', 'نقره ای', 'silver'], color: { name: 'نقره‌ای', hex: '#CBD5E1' } },
   { keywords: ['طلایی', 'گلد', 'gold'], color: { name: 'طلایی', hex: '#D97706' } },
-  { keywords: ['کرم', 'بژ', 'beige'], color: { name: 'کرم', hex: '#E7D8C9' } },
+  { keywords: ['کرم', 'بژ', 'نود', 'cream', 'beige', 'nude', 'sand'], color: { name: 'کرم', hex: '#E7D8C9' } },
+  { keywords: ['نسکافه‌ای', 'نسکافه ای', 'موکا', 'شتری', 'خاکی', 'khaki', 'mocha', 'camel'], color: { name: 'نسکافه‌ای', hex: '#A67C52' } },
   { keywords: ['قهوه‌ای', 'قهوه ای', 'brown'], color: { name: 'قهوه‌ای', hex: '#78350F' } },
 ];
 
@@ -1178,7 +1198,7 @@ const CATEGORY_MAP: Array<{
   {
     id: 'case',
     label: 'قاب گوشی',
-    keywords: ['قاب', 'کاور', 'گارد', 'سیلیکونی', 'مگ‌سیف', 'مگ سیف', 'مگنتی', 'چرم', 'بامپر', 'case', 'cover', 'magsafe'],
+    keywords: ['قاب', 'کیس', 'کاور', 'گارد', 'سیلیکونی', 'مگ‌سیف', 'مگ سیف', 'مگنتی', 'چرم', 'بامپر', 'case', 'cover', 'magsafe'],
   },
 ];
 
@@ -1416,6 +1436,164 @@ function extractStock(normalizedText: string): number {
   return 5;
 }
 
+interface DualPriceResult {
+  price: number | null;
+  originalPrice?: number;
+  iphonePrice: number | null;
+  androidPrice: number | null;
+}
+
+function extractDualPrices(normalizedText: string): DualPriceResult {
+  const base = extractPrices(normalizedText);
+  let iphonePrice: number | null = null;
+  let androidPrice: number | null = null;
+
+  const iphoneLabel = '(?:آیفون|ایفون|ايفون|آیفونی|ایفونی|iphone)';
+  const androidLabel = '(?:اندرویدی|اندروید|انرویدی|انروید|ارنویدی|ارنوید|سامسونگ|شیائومی|شیایومی|android)';
+  const priceWord = '(?:قیمت|price)';
+  const numPart = '([0-9][0-9.,،\\s/]*)\\s*(میلیون|ملیون|هزار|k)?\\s*(?:تومان|تومن|ت|t)?';
+
+  // Matches both "آیفون قیمت : 1498" and "قیمت آیفون : 1498"
+  const iphonePatterns = [
+    new RegExp(`${iphoneLabel}\\s*${priceWord}\\s*[:：\\-]?\\s*${numPart}`, 'i'),
+    new RegExp(`${priceWord}\\s*${iphoneLabel}\\s*[:：\\-]?\\s*${numPart}`, 'i'),
+    new RegExp(`${iphoneLabel}\\s*[:：\\-]\\s*${numPart}`, 'i'),
+  ];
+  for (const re of iphonePatterns) {
+    const m = re.exec(normalizedText);
+    if (m) {
+      const val = parseNumericPriceToken(m[1], m[2] || '', true);
+      if (val && val >= 1000) {
+        iphonePrice = val;
+        break;
+      }
+    }
+  }
+
+  // Matches both "اندرویدی قیمت : 980" and "قیمت اندروید : 980"
+  const androidPatterns = [
+    new RegExp(`${androidLabel}\\s*${priceWord}\\s*[:：\\-]?\\s*${numPart}`, 'i'),
+    new RegExp(`${priceWord}\\s*${androidLabel}\\s*[:：\\-]?\\s*${numPart}`, 'i'),
+    new RegExp(`${androidLabel}\\s*[:：\\-]\\s*${numPart}`, 'i'),
+  ];
+  for (const re of androidPatterns) {
+    const m = re.exec(normalizedText);
+    if (m) {
+      const val = parseNumericPriceToken(m[1], m[2] || '', true);
+      if (val && val >= 1000) {
+        androidPrice = val;
+        break;
+      }
+    }
+  }
+
+  // Fallback price if only one platform-specific price was given
+  const effectivePrice =
+    base.price ?? iphonePrice ?? androidPrice ?? null;
+
+  return {
+    price: effectivePrice,
+    originalPrice: base.originalPrice,
+    iphonePrice,
+    androidPrice,
+  };
+}
+
+function findMatchingColorInText(text: string): ProductColor | null {
+  const lower = normalizePersianText(text).toLowerCase();
+  for (const entry of COLOR_DICTIONARY) {
+    if (entry.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
+      return entry.color;
+    }
+  }
+  return null;
+}
+
+/**
+ * Parses legend lines like:
+ *   🩶 Dark Gray
+ *   🍒 Burgundy
+ *   🌸 Pink-Pink
+ * Returns a map from emoji -> ProductColor so per-model emoji lines
+ * automatically populate exact `variantStocks`!
+ */
+function parseColorEmojiLegend(
+  lines: string[],
+  availableColors: ProductColor[]
+): Map<string, ProductColor> {
+  const legend = new Map<string, ProductColor>();
+  const emojiStartRe = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s+(.+)$/u;
+
+  for (const line of lines) {
+    const m = emojiStartRe.exec(line.trim());
+    if (!m) continue;
+    const emoji = m[1];
+    const label = m[2].trim();
+    // Skip phone model lines starting with 📱
+    if (emoji.startsWith('📱') || /iphone|samsung|redmi|poco|آیفون|سامسونگ|شیائومی/i.test(label)) {
+      continue;
+    }
+    const matchedColor = findMatchingColorInText(label);
+    if (matchedColor) {
+      // Prefer the matching Persian name if already in availableColors
+      const canonical =
+        availableColors.find((c) => c.name === matchedColor.name) || matchedColor;
+      legend.set(emoji, canonical);
+    }
+  }
+
+  return legend;
+}
+
+function buildVariantStocksFromLegend(
+  lines: string[],
+  colors: ProductColor[],
+  compatibleModels: string[],
+  legend: Map<string, ProductColor>,
+  defaultStock: number
+): Record<string, number> | undefined {
+  if (legend.size === 0 || colors.length <= 1 || compatibleModels.length === 0) {
+    return undefined;
+  }
+
+  const legendEmojis = Array.from(legend.keys());
+  const variantStocks: Record<string, number> = {};
+  let appliedAny = false;
+
+  for (const line of lines) {
+    const lineModels = extractCompatibleModels(line);
+    if (
+      lineModels.length === 0 ||
+      (lineModels.length === 1 && lineModels[0] === 'عمومی')
+    ) {
+      continue;
+    }
+    // Check which legend emojis appear on this exact model line
+    const presentColors = new Set<string>();
+    for (const em of legendEmojis) {
+      if (line.includes(em)) {
+        const c = legend.get(em);
+        if (c) presentColors.add(c.name);
+      }
+    }
+    if (presentColors.size === 0) continue;
+
+    appliedAny = true;
+    for (const model of lineModels) {
+      if (!compatibleModels.includes(model)) continue;
+      for (const color of colors) {
+        variantStocks[getVariantStockKey(color.name, model)] = presentColors.has(
+          color.name
+        )
+          ? defaultStock
+          : 0;
+      }
+    }
+  }
+
+  return appliedAny ? variantStocks : undefined;
+}
+
 function stripDecorativeEmojis(text: string): string {
   return text
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D◾◽▪▫●○■□◆◇•]/gu, ' ')
@@ -1432,20 +1610,25 @@ function cleanProductTitle(rawLine: string): string {
     .slice(0, 140);
 }
 
-export function parseTelegramCaption(rawCaption: string): {
+export interface ParsedTelegramCaptionResult {
   name: string;
   price: number;
   priceFound: boolean;
   originalPrice?: number;
+  iphonePrice: number | null;
+  androidPrice: number | null;
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
   colors: ProductColor[];
   compatibleModels: string[];
+  variantStocks?: Record<string, number>;
   stock: number;
   description: string;
   features: string[];
-} {
-  const normalized = toEnglishDigits(String(rawCaption || '').trim());
+}
+
+export function parseTelegramCaption(rawCaption: string): ParsedTelegramCaptionResult {
+  const normalized = normalizePersianText(String(rawCaption || '').trim());
   const lines = normalized
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -1464,11 +1647,27 @@ export function parseTelegramCaption(rawCaption: string): {
     name = `محصول تلگرام ${new Date().toLocaleDateString('fa-IR')}`;
   }
 
-  const { price, originalPrice } = extractPrices(normalized);
+  const dualPrices = extractDualPrices(normalized);
   const category = extractCategory(normalized);
   const colors = extractColors(normalized);
   const compatibleModels = extractCompatibleModels(normalized);
   const stock = extractStock(normalized);
+  const legend = parseColorEmojiLegend(lines, colors);
+
+  // Also ensure any color mapped from legend emojis is included in colors
+  for (const legendColor of legend.values()) {
+    if (!colors.some((c) => c.name === legendColor.name) && colors.length < 8) {
+      colors.push(legendColor);
+    }
+  }
+
+  const variantStocks = buildVariantStocksFromLegend(
+    lines,
+    colors,
+    compatibleModels,
+    legend,
+    stock
+  );
 
   // Extract bullet features
   const features: string[] = [];
@@ -1497,13 +1696,16 @@ export function parseTelegramCaption(rawCaption: string): {
 
   return {
     name,
-    price: price ?? 1000,
-    priceFound: price !== null,
-    originalPrice,
+    price: dualPrices.price ?? 1000,
+    priceFound: dualPrices.price !== null,
+    originalPrice: dualPrices.originalPrice,
+    iphonePrice: dualPrices.iphonePrice,
+    androidPrice: dualPrices.androidPrice,
     category: category.id,
     categoryLabel: category.label,
     colors,
     compatibleModels,
+    variantStocks,
     stock,
     description,
     features,
@@ -1813,48 +2015,131 @@ async function importChannelPostsAsProduct(
   }
 
   const parsed = parseTelegramCaption(caption);
-  // Safety: if price wasn't found in caption, save as draft so admin verifies before live publishing
-  const effectiveStatus = !parsed.priceFound ? 'draft' : config.publishMode;
+  const hasDualPrices =
+    parsed.iphonePrice !== null &&
+    parsed.androidPrice !== null &&
+    parsed.iphonePrice !== parsed.androidPrice;
 
-  const newProduct: Product = {
-    id: `tg-${primaryPost.message_id}-${randomBytes(3).toString('hex')}`,
-    name: parsed.name,
-    category: parsed.category,
-    categoryLabel: parsed.categoryLabel,
-    price: parsed.price,
-    originalPrice: parsed.originalPrice,
-    description: parsed.description,
-    features: parsed.features,
-    stock: parsed.stock,
-    colors: parsed.colors,
-    compatibleModels: parsed.compatibleModels,
-    createdAt: Date.now(),
-    imageUrl: savedImageUrls[0],
-    galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
-    status: effectiveStatus,
-    telegramSourceMessageId: sourceId,
+  const isIphoneModel = (m: string) => m.includes('آیفون');
+  const buildScopedVariantStocks = (
+    models: string[]
+  ): Record<string, number> | undefined => {
+    if (!parsed.variantStocks) return undefined;
+    const filtered: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed.variantStocks)) {
+      const modelPart = k.split('__')[1] || '';
+      if (models.includes(modelPart)) filtered[k] = v;
+    }
+    return Object.keys(filtered).length > 0 ? filtered : undefined;
   };
 
+  const productsToInsert: Product[] = [];
+
+  if (hasDualPrices && parsed.iphonePrice !== null && parsed.androidPrice !== null) {
+    const iphoneModels = parsed.compatibleModels.filter(isIphoneModel);
+    const androidModels = parsed.compatibleModels.filter((m) => !isIphoneModel(m));
+    const finalIphoneModels = iphoneModels.length > 0 ? iphoneModels : ['آیفون'];
+    const finalAndroidModels = androidModels.length > 0 ? androidModels : ['اندروید'];
+
+    productsToInsert.push({
+      id: `tg-${primaryPost.message_id}-ip-${randomBytes(2).toString('hex')}`,
+      name: `${parsed.name} (مدل‌های آیفون)`,
+      category: parsed.category,
+      categoryLabel: parsed.categoryLabel,
+      price: parsed.iphonePrice,
+      originalPrice: parsed.originalPrice,
+      description: parsed.description,
+      features: parsed.features,
+      stock: parsed.stock,
+      variantStocks: buildScopedVariantStocks(finalIphoneModels),
+      colors: parsed.colors,
+      compatibleModels: finalIphoneModels,
+      createdAt: Date.now(),
+      imageUrl: savedImageUrls[0],
+      galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
+      status: config.publishMode,
+      telegramSourceMessageId: `${sourceId}:iphone`,
+    });
+
+    productsToInsert.push({
+      id: `tg-${primaryPost.message_id}-an-${randomBytes(2).toString('hex')}`,
+      name: `${parsed.name} (مدل‌های اندروید)`,
+      category: parsed.category,
+      categoryLabel: parsed.categoryLabel,
+      price: parsed.androidPrice,
+      originalPrice: parsed.originalPrice,
+      description: parsed.description,
+      features: parsed.features,
+      stock: parsed.stock,
+      variantStocks: buildScopedVariantStocks(finalAndroidModels),
+      colors: parsed.colors,
+      compatibleModels: finalAndroidModels,
+      createdAt: Date.now() + 1,
+      imageUrl: savedImageUrls[0],
+      galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
+      status: config.publishMode,
+      telegramSourceMessageId: `${sourceId}:android`,
+    });
+  } else {
+    // Safety: if price wasn't found in caption, save as draft so admin verifies before live publishing
+    const effectiveStatus = !parsed.priceFound ? 'draft' : config.publishMode;
+    productsToInsert.push({
+      id: `tg-${primaryPost.message_id}-${randomBytes(3).toString('hex')}`,
+      name: parsed.name,
+      category: parsed.category,
+      categoryLabel: parsed.categoryLabel,
+      price: parsed.price,
+      originalPrice: parsed.originalPrice,
+      description: parsed.description,
+      features: parsed.features,
+      stock: parsed.stock,
+      variantStocks: parsed.variantStocks,
+      colors: parsed.colors,
+      compatibleModels: parsed.compatibleModels,
+      createdAt: Date.now(),
+      imageUrl: savedImageUrls[0],
+      galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
+      status: effectiveStatus,
+      telegramSourceMessageId: sourceId,
+    });
+  }
+
   await mutateDb((db) => {
-    if (db.products.some((p) => p.telegramSourceMessageId === sourceId)) {
-      return;
+    for (const item of productsToInsert) {
+      if (
+        db.products.some(
+          (p) => p.telegramSourceMessageId === item.telegramSourceMessageId
+        )
+      ) {
+        continue;
+      }
+      db.products.unshift(item);
     }
-    db.products.unshift(newProduct);
   });
 
-  if (!parsed.priceFound) {
+  if (hasDualPrices) {
+    await appendLog(
+      'success',
+      `پست دو قیمتی «${parsed.name}» به ۲ محصول مجزا تبدیل شد: آیفون (${parsed.iphonePrice!.toLocaleString(
+        'fa-IR'
+      )} تومان) و اندروید (${parsed.androidPrice!.toLocaleString('fa-IR')} تومان) با ${
+        parsed.colors.length
+      } رنگ و ${savedImageUrls.length} عکس.`,
+      config
+    );
+  } else if (!parsed.priceFound) {
     await appendLog(
       'warning',
-      `محصول «${newProduct.name}» از پست #${primaryPost.message_id} با ${savedImageUrls.length} عکس به‌صورت پیش‌نویس ثبت شد (قیمت در کپشن پیدا نشد).`,
+      `محصول «${parsed.name}» از پست #${primaryPost.message_id} با ${savedImageUrls.length} عکس به‌صورت پیش‌نویس ثبت شد (قیمت در کپشن پیدا نشد).`,
       config
     );
   } else {
     await appendLog(
       'success',
-      `محصول «${newProduct.name}» (${newProduct.price.toLocaleString('fa-IR')} تومان · ${
-        savedImageUrls.length
-      } عکس) به‌صورت «${
-        effectiveStatus === 'published' ? 'منتشرشده' : 'پیش‌نویس'
+      `محصول «${parsed.name}» (${parsed.price.toLocaleString('fa-IR')} تومان · ${
+        parsed.colors.length
+      } رنگ · ${savedImageUrls.length} عکس) به‌صورت «${
+        config.publishMode === 'published' ? 'منتشرشده' : 'پیش‌نویس'
       }» ثبت شد.`,
       config
     );

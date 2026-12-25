@@ -240,13 +240,23 @@ export function AdminPanel({
     let active = true;
     adminApi
       .getStatus()
-      .then((status) => {
+      .then(async (status) => {
         if (!active) return;
         setAdminConfig({
           loaded: true,
           configured: status.configured,
           source: status.source,
         });
+        if (!isAuthenticated) {
+          try {
+            const session = await adminApi.checkSession();
+            if (active && session.authenticated) {
+              await onAuthenticated();
+            }
+          } catch {
+            // stay on login form if session check fails
+          }
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -256,7 +266,7 @@ export function AdminPanel({
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, isAuthenticated, onAuthenticated]);
 
   const totalSales = useMemo(
     () => orders.reduce((sum, order) => sum + order.totalAmount, 0),
