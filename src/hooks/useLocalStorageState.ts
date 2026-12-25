@@ -29,5 +29,25 @@ export function useLocalStorageState<T>(
     }
   }, [key, state]);
 
+  // Keep multiple open tabs (e.g., storefront and /admin) synchronized in real time
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      try {
+        if (!event.newValue) {
+          setState(defaultValue);
+          return;
+        }
+        const parsed: unknown = JSON.parse(event.newValue);
+        if (validator && !validator(parsed)) return;
+        setState(parsed as T);
+      } catch {
+        // Ignore malformed external updates
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [key]);
+
   return [state, setState];
 }

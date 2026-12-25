@@ -6,17 +6,24 @@ import { AuthPage } from './components/AuthPage';
 import { CartDrawer } from './components/CartDrawer';
 import { CategoryBar } from './components/CategoryBar';
 import { Footer } from './components/Footer';
+import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { GuidePage } from './components/GuidePage';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { OrdersPage } from './components/OrdersPage';
 import { ProductCard } from './components/ProductCard';
 import { ProductPage } from './components/ProductPage';
 import { SmartFilterBar } from './components/SmartFilterBar';
 import {
   calculateDiscountAmount,
+  DISCOUNT_CODES,
   generateTrackingCode,
 } from './data/discounts';
+import {
+  DEFAULT_HERO_BANNER,
+  DEFAULT_SHIPPING_SETTINGS,
+} from './data/shipping';
 import {
   DEFAULT_FOOTER_SETTINGS,
   STORE_GUIDE_SECTIONS,
@@ -45,19 +52,36 @@ import type {
   FooterSettings,
   GatewayConfig,
   GatewayConfigsMap,
+  HeroBannerSettings,
   Order,
   OrderItemSnapshot,
   OrderPaymentInfo,
+  OrderShippingInfo,
   OrderStatus,
   PaymentMethodId,
   PhoneBrandFilter,
   Product,
   ProductColor,
+  ProductReview,
+  ReviewStatus,
+  ShippingSettings,
   SortOption,
+  StockAlert,
+  StoreBackupPayload,
   UserAccount,
 } from './types/store';
 import { parsePriceInput } from './utils/format';
+import { getEffectiveStock, getVariantStockKey } from './utils/productHelpers';
 import { getRoutePath, parseRoute, type AppRoute } from './utils/router';
+import {
+  applyPageSeo,
+  buildProductJsonLd,
+  buildStoreJsonLd,
+  DEFAULT_SEO_DESCRIPTION,
+  DEFAULT_SEO_TITLE,
+  getProductRouteId,
+  normalizeSlug,
+} from './utils/seo';
 
 const PRODUCTS_STORAGE_KEY = 'caseline_products_v1';
 const CART_STORAGE_KEY = 'caseline_cart_v1';
@@ -70,6 +94,12 @@ const GATEWAY_CONFIGS_STORAGE_KEY = 'caseline_gateway_configs_v1';
 const FOOTER_SETTINGS_STORAGE_KEY = 'caseline_footer_settings_v1';
 const USERS_STORAGE_KEY = 'caseline_users_v1';
 const CURRENT_USER_STORAGE_KEY = 'caseline_current_user_id_v1';
+const REVIEWS_STORAGE_KEY = 'caseline_reviews_v1';
+const STOCK_ALERTS_STORAGE_KEY = 'caseline_stock_alerts_v1';
+const WISHLIST_STORAGE_KEY = 'caseline_wishlist_v1';
+const DISCOUNT_CODES_STORAGE_KEY = 'caseline_discount_codes_v1';
+const SHIPPING_SETTINGS_STORAGE_KEY = 'caseline_shipping_settings_v1';
+const HERO_BANNER_STORAGE_KEY = 'caseline_hero_banner_v1';
 
 const STANDARD_BRAND_SET = new Set<string>([
   'آیفون',
@@ -219,6 +249,85 @@ function isValidUserId(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
+function isValidReviewsArray(value: unknown): value is ProductReview[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (r) =>
+        r &&
+        typeof r === 'object' &&
+        typeof r.id === 'string' &&
+        typeof r.productId === 'string' &&
+        typeof r.authorName === 'string' &&
+        typeof r.rating === 'number' &&
+        typeof r.comment === 'string' &&
+        (r.status === 'pending' ||
+          r.status === 'approved' ||
+          r.status === 'rejected')
+    )
+  );
+}
+
+function isValidStockAlertsArray(value: unknown): value is StockAlert[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (a) =>
+        a &&
+        typeof a === 'object' &&
+        typeof a.id === 'string' &&
+        typeof a.productId === 'string' &&
+        typeof a.mobile === 'string'
+    )
+  );
+}
+
+function isValidWishlistArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === 'string');
+}
+
+function isValidDiscountCodesArray(value: unknown): value is DiscountRule[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (rule) =>
+        rule &&
+        typeof rule === 'object' &&
+        typeof rule.code === 'string' &&
+        (rule.type === 'percent' || rule.type === 'fixed') &&
+        typeof rule.value === 'number'
+    )
+  );
+}
+
+function isValidShippingSettings(value: unknown): value is ShippingSettings {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as ShippingSettings;
+  return (
+    typeof s.freeShippingThreshold === 'number' &&
+    Array.isArray(s.methods) &&
+    s.methods.length > 0 &&
+    s.methods.every(
+      (m) =>
+        m &&
+        typeof m.id === 'string' &&
+        typeof m.title === 'string' &&
+        typeof m.cost === 'number'
+    )
+  );
+}
+
+function isValidHeroBanner(value: unknown): value is HeroBannerSettings {
+  if (!value || typeof value !== 'object') return false;
+  const b = value as HeroBannerSettings;
+  return (
+    typeof b.imageUrl === 'string' &&
+    typeof b.title === 'string' &&
+    typeof b.subtitle === 'string' &&
+    typeof b.ctaLabel === 'string'
+  );
+}
+
 function matchesPhoneBrand(product: Product, brand: PhoneBrandFilter): boolean {
   if (brand === 'all') return true;
   return product.compatibleModels.some((model) => model.includes(brand));
@@ -312,12 +421,52 @@ export default function App() {
     isValidUserId
   );
 
+  const [reviews, setReviews] = useLocalStorageState<ProductReview[]>(
+    REVIEWS_STORAGE_KEY,
+    [],
+    isValidReviewsArray
+  );
+
+  const [stockAlerts, setStockAlerts] = useLocalStorageState<StockAlert[]>(
+    STOCK_ALERTS_STORAGE_KEY,
+    [],
+    isValidStockAlertsArray
+  );
+
+  const [wishlistIds, setWishlistIds] = useLocalStorageState<string[]>(
+    WISHLIST_STORAGE_KEY,
+    [],
+    isValidWishlistArray
+  );
+
+  const [discountCodes, setDiscountCodes] = useLocalStorageState<
+    DiscountRule[]
+  >(DISCOUNT_CODES_STORAGE_KEY, DISCOUNT_CODES, isValidDiscountCodesArray);
+
+  const [shippingSettings, setShippingSettings] =
+    useLocalStorageState<ShippingSettings>(
+      SHIPPING_SETTINGS_STORAGE_KEY,
+      DEFAULT_SHIPPING_SETTINGS,
+      isValidShippingSettings
+    );
+
+  const [heroBanner, setHeroBanner] = useLocalStorageState<HeroBannerSettings>(
+    HERO_BANNER_STORAGE_KEY,
+    DEFAULT_HERO_BANNER,
+    isValidHeroBanner
+  );
+
   const currentUser = useMemo(
     () =>
       currentUserId
         ? users.find((user) => user.id === currentUserId) ?? null
         : null,
     [users, currentUserId]
+  );
+
+  const wishlistedProducts = useMemo(
+    () => products.filter((p) => wishlistIds.includes(p.id)),
+    [products, wishlistIds]
   );
 
   // Unified URL-backed Route State
@@ -373,27 +522,130 @@ export default function App() {
 
   const activeProduct = useMemo(() => {
     if (route.name !== 'product') return null;
-    return products.find((p) => p.id === route.productId) ?? null;
+    const normalizedTarget = normalizeSlug(route.productId);
+    return (
+      products.find(
+        (p) =>
+          p.id === route.productId ||
+          (p.slug &&
+            (p.slug === route.productId ||
+              normalizeSlug(p.slug) === normalizedTarget))
+      ) ?? null
+    );
   }, [route, products]);
 
-  // Dynamic Page Title
+  // Dynamic SEO (title, meta description, OpenGraph, canonical, JSON-LD)
   useEffect(() => {
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://caseline.ir';
+
     if (route.name === 'admin') {
-      document.title = 'پنل مدیریت | کیس لاین';
-    } else if (route.name === 'orders') {
-      document.title = 'سفارش‌های من | کیس لاین';
-    } else if (route.name === 'auth') {
-      document.title = 'ورود و ثبت‌نام | کیس لاین';
-    } else if (route.name === 'account') {
-      document.title = 'حساب کاربری | کیس لاین';
-    } else if (route.name === 'guide') {
-      document.title = `${STORE_GUIDE_SECTIONS[route.guideId].title} | کیس لاین`;
-    } else if (route.name === 'product' && activeProduct) {
-      document.title = `${activeProduct.name} | کیس لاین`;
-    } else {
-      document.title = 'کیس لاین | فروشگاه لوازم جانبی موبایل';
+      applyPageSeo({
+        title: 'پنل مدیریت | کیس لاین',
+        description: 'مدیریت محصولات، سفارش‌ها و تنظیمات فروشگاه کیس لاین.',
+        canonicalPath: '/admin',
+      });
+      return;
     }
-  }, [route, activeProduct]);
+
+    if (route.name === 'orders') {
+      applyPageSeo({
+        title: 'سفارش‌های من | کیس لاین',
+        description:
+          'پیگیری وضعیت سفارش‌ها و مشاهده کد رهگیری پستی و تیپاکس خریدهای شما از فروشگاه کیس لاین.',
+        canonicalPath: '/orders',
+      });
+      return;
+    }
+
+    if (route.name === 'auth') {
+      applyPageSeo({
+        title: 'ورود و ثبت‌نام | کیس لاین',
+        description:
+          'ورود به حساب کاربری یا ثبت‌نام سریع در فروشگاه لوازم جانبی موبایل کیس لاین.',
+        canonicalPath: '/auth',
+      });
+      return;
+    }
+
+    if (route.name === 'account') {
+      applyPageSeo({
+        title: 'حساب کاربری | کیس لاین',
+        description:
+          'مدیریت مشخصات کاربری، مشاهده آخرین سفارش و لیست علاقه‌مندی‌های شما در کیس لاین.',
+        canonicalPath: '/account',
+      });
+      return;
+    }
+
+    if (route.name === 'guide') {
+      const section = STORE_GUIDE_SECTIONS[route.guideId];
+      const faqJsonLd =
+        route.guideId === 'faq'
+          ? {
+              '@context': 'https://schema.org',
+              '@type': 'FAQPage',
+              mainEntity: section.items.map((item) => ({
+                '@type': 'Question',
+                name: item.heading,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: item.body,
+                },
+              })),
+            }
+          : null;
+
+      applyPageSeo({
+        title: `${section.title} | کیس لاین`,
+        description: section.intro,
+        canonicalPath: `/${route.guideId}`,
+        jsonLd: faqJsonLd,
+      });
+      return;
+    }
+
+    if (route.name === 'product' && activeProduct) {
+      const productApprovedReviews = reviews.filter(
+        (r) => r.productId === activeProduct.id && r.status === 'approved'
+      );
+      applyPageSeo({
+        title: activeProduct.metaTitle?.trim() || `${activeProduct.name} | کیس لاین`,
+        description:
+          activeProduct.metaDescription?.trim() || activeProduct.description,
+        canonicalPath: `/product/${encodeURIComponent(
+          getProductRouteId(activeProduct)
+        )}`,
+        ogType: 'product',
+        jsonLd: buildProductJsonLd(
+          activeProduct,
+          origin,
+          productApprovedReviews
+        ),
+      });
+      return;
+    }
+
+    if (route.name === 'home' && activeCategory !== 'all') {
+      const catDef = categories.find((c) => c.id === activeCategory);
+      const catLabel = catDef?.label ?? 'محصولات';
+      const subSuffix = customSubcategory ? ` — ${customSubcategory}` : '';
+      applyPageSeo({
+        title: `خرید ${catLabel}${subSuffix} | کیس لاین`,
+        description: `مشاهده و خرید آنلاین انواع ${catLabel}${subSuffix} با قیمت شفاف و ارسال سریع در فروشگاه کیس لاین.`,
+        canonicalPath: '/',
+        jsonLd: buildStoreJsonLd(origin),
+      });
+      return;
+    }
+
+    applyPageSeo({
+      title: DEFAULT_SEO_TITLE,
+      description: DEFAULT_SEO_DESCRIPTION,
+      canonicalPath: '/',
+      jsonLd: buildStoreJsonLd(origin),
+    });
+  }, [route, activeProduct, activeCategory, customSubcategory, categories, reviews]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -591,7 +843,11 @@ export default function App() {
     selectedModel: string,
     quantity: number
   ) => {
-    if (product.stock <= 0) return;
+    const availableStock = getEffectiveStock(product, color.name, selectedModel);
+    if (availableStock <= 0) {
+      setToastMessage('این رنگ/مدل در حال حاضر ناموجود است.');
+      return;
+    }
 
     setCart((prev) => {
       const existingIndex = prev.findIndex(
@@ -608,7 +864,7 @@ export default function App() {
             colorName: color.name,
             colorHex: color.hex,
             selectedModel,
-            quantity: Math.min(product.stock, quantity),
+            quantity: Math.min(availableStock, quantity),
           },
         ];
       }
@@ -616,7 +872,7 @@ export default function App() {
         idx === existingIndex
           ? {
               ...item,
-              quantity: Math.min(product.stock, item.quantity + quantity),
+              quantity: Math.min(availableStock, item.quantity + quantity),
             }
           : item
       );
@@ -634,7 +890,9 @@ export default function App() {
     delta: number
   ) => {
     const product = products.find((p) => p.id === productId);
-    const maxStock = product?.stock ?? 99;
+    const maxStock = product
+      ? getEffectiveStock(product, colorName, selectedModel)
+      : 99;
 
     setCart((prev) =>
       prev
@@ -673,22 +931,51 @@ export default function App() {
   const handleSubmitOrder = (
     customer: CustomerInfo,
     discountRule: DiscountRule | null,
-    paymentInfo: OrderPaymentInfo
+    paymentInfo: OrderPaymentInfo,
+    shippingInfo: OrderShippingInfo
   ): Order | null => {
     if (cart.length === 0) return null;
 
     const itemSnapshots: OrderItemSnapshot[] = [];
-    const qtyByProductId = new Map<string, number>();
+    const fallbackQtyByProductId = new Map<string, number>();
+    const variantDeductions = new Map<string, Map<string, number>>();
 
     for (const item of cart) {
       const product = products.find((p) => p.id === item.productId);
       if (!product) continue;
-      const alreadyAllocated = qtyByProductId.get(product.id) ?? 0;
-      const available = Math.max(0, product.stock - alreadyAllocated);
-      const finalQty = Math.min(available, item.quantity);
+
+      const vKey = getVariantStockKey(item.colorName, item.selectedModel);
+      const hasVariantOverride = Boolean(
+        product.variantStocks &&
+          Object.prototype.hasOwnProperty.call(product.variantStocks, vKey) &&
+          typeof product.variantStocks[vKey] === 'number'
+      );
+
+      let finalQty = 0;
+      if (hasVariantOverride) {
+        const productVarMap =
+          variantDeductions.get(product.id) ?? new Map<string, number>();
+        const alreadyAllocatedVar = productVarMap.get(vKey) ?? 0;
+        const availableVar = Math.max(
+          0,
+          (product.variantStocks?.[vKey] ?? 0) - alreadyAllocatedVar
+        );
+        finalQty = Math.min(availableVar, item.quantity);
+        if (finalQty > 0) {
+          productVarMap.set(vKey, alreadyAllocatedVar + finalQty);
+          variantDeductions.set(product.id, productVarMap);
+        }
+      } else {
+        const alreadyAllocated = fallbackQtyByProductId.get(product.id) ?? 0;
+        const available = Math.max(0, product.stock - alreadyAllocated);
+        finalQty = Math.min(available, item.quantity);
+        if (finalQty > 0) {
+          fallbackQtyByProductId.set(product.id, alreadyAllocated + finalQty);
+        }
+      }
+
       if (finalQty <= 0) continue;
 
-      qtyByProductId.set(product.id, alreadyAllocated + finalQty);
       itemSnapshots.push({
         productId: product.id,
         productName: product.name,
@@ -710,7 +997,8 @@ export default function App() {
       0
     );
     const discountAmount = calculateDiscountAmount(subtotal, discountRule);
-    const totalAmount = Math.max(0, subtotal - discountAmount);
+    const shippingCost = shippingInfo.isFree ? 0 : Math.max(0, shippingInfo.cost);
+    const totalAmount = Math.max(0, subtotal - discountAmount) + shippingCost;
 
     const newOrder: Order = {
       id: `order-${Date.now()}`,
@@ -724,19 +1012,44 @@ export default function App() {
       discountAmount,
       totalAmount,
       payment: paymentInfo,
+      shipping: shippingInfo,
     };
 
-    // Deduct stock persistently from LocalStorage products
+    // Deduct stock persistently (both variant-level overrides and fallback total stock)
     setStoredProducts((prev) =>
       prev.map((product) => {
-        const deducted = qtyByProductId.get(product.id);
-        if (!deducted) return product;
+        const deductedFallback = fallbackQtyByProductId.get(product.id) ?? 0;
+        const deductedVariants = variantDeductions.get(product.id);
+        if (!deductedFallback && !deductedVariants) return product;
+
+        const nextVariantStocks = deductedVariants
+          ? { ...(product.variantStocks ?? {}) }
+          : product.variantStocks;
+        if (deductedVariants && nextVariantStocks) {
+          for (const [vKey, qty] of deductedVariants.entries()) {
+            const current = nextVariantStocks[vKey] ?? 0;
+            nextVariantStocks[vKey] = Math.max(0, current - qty);
+          }
+        }
+
         return {
           ...product,
-          stock: Math.max(0, product.stock - deducted),
+          stock: Math.max(0, product.stock - deductedFallback),
+          variantStocks: nextVariantStocks,
         };
       })
     );
+
+    // Increment discount code usage counter if a code was used
+    if (discountRule) {
+      setDiscountCodes((prev) =>
+        prev.map((rule) =>
+          rule.code.toUpperCase() === discountRule.code.toUpperCase()
+            ? { ...rule, usedCount: (rule.usedCount ?? 0) + 1 }
+            : rule
+        )
+      );
+    }
 
     // Save new order at top of My Orders list & clear cart
     setOrders((prev) => [newOrder, ...prev]);
@@ -756,13 +1069,18 @@ export default function App() {
       return [savedProduct, ...prev];
     });
 
-    // Keep cart synchronized with new stock caps
+    // Keep cart synchronized with new variant/total stock caps
     setCart((prev) =>
       prev
         .map((item) => {
           if (item.productId !== savedProduct.id) return item;
-          if (savedProduct.stock <= 0) return null;
-          const clampedQty = Math.min(savedProduct.stock, item.quantity);
+          const cap = getEffectiveStock(
+            savedProduct,
+            item.colorName,
+            item.selectedModel
+          );
+          if (cap <= 0) return null;
+          const clampedQty = Math.min(cap, item.quantity);
           return clampedQty > 0 ? { ...item, quantity: clampedQty } : null;
         })
         .filter((item): item is CartItem => item !== null)
@@ -784,12 +1102,68 @@ export default function App() {
   const handleDeleteProduct = (productId: string) => {
     setStoredProducts((prev) => prev.filter((p) => p.id !== productId));
     setCart((prev) => prev.filter((item) => item.productId !== productId));
+    setWishlistIds((prev) => prev.filter((id) => id !== productId));
     setSelectedColors((prev) => {
       const next = { ...prev };
       delete next[productId];
       return next;
     });
     setToastMessage('محصول از فروشگاه حذف شد.');
+  };
+
+  const handleToggleWishlist = (productId: string) => {
+    const exists = wishlistIds.includes(productId);
+    setWishlistIds((prev) =>
+      exists ? prev.filter((id) => id !== productId) : [productId, ...prev]
+    );
+    setToastMessage(
+      exists
+        ? 'از لیست علاقه‌مندی‌ها حذف شد.'
+        : 'به لیست علاقه‌مندی‌ها اضافه شد.'
+    );
+  };
+
+  const handleSubmitReview = (review: ProductReview) => {
+    setReviews((prev) => [review, ...prev]);
+    setToastMessage('دیدگاه شما ثبت شد و پس از تایید نمایش داده می‌شود.');
+  };
+
+  const handleUpdateReviewStatus = (reviewId: string, status: ReviewStatus) => {
+    setReviews((prev) =>
+      prev.map((r) => (r.id === reviewId ? { ...r, status } : r))
+    );
+    const label =
+      status === 'approved'
+        ? 'تایید'
+        : status === 'rejected'
+        ? 'رد'
+        : 'در انتظار تایید';
+    setToastMessage(`وضعیت دیدگاه به «${label}» تغییر کرد.`);
+  };
+
+  const handleDeleteReview = (reviewId: string) => {
+    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    setToastMessage('دیدگاه حذف شد.');
+  };
+
+  const handleSubmitStockAlert = (alert: StockAlert) => {
+    setStockAlerts((prev) => {
+      const duplicate = prev.some(
+        (a) =>
+          a.productId === alert.productId &&
+          a.colorName === alert.colorName &&
+          a.selectedModel === alert.selectedModel &&
+          a.mobile === alert.mobile
+      );
+      if (duplicate) return prev;
+      return [alert, ...prev];
+    });
+    setToastMessage('درخواست اطلاع‌رسانی موجودی ثبت شد.');
+  };
+
+  const handleDeleteStockAlert = (alertId: string) => {
+    setStockAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    setToastMessage('درخواست اطلاع‌رسانی حذف شد.');
   };
 
   const handleUpdateOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
@@ -799,6 +1173,165 @@ export default function App() {
       )
     );
     setToastMessage(`وضعیت سفارش به «${nextStatus}» تغییر کرد.`);
+  };
+
+  const handleUpdateOrderPostalTracking = (
+    orderId: string,
+    postalCode: string
+  ) => {
+    setOrders((prev) =>
+      prev.map((order) => {
+        if (order.id !== orderId) return order;
+        const baseShipping: OrderShippingInfo = order.shipping ?? {
+          methodId: 'pishtaz',
+          methodTitle: 'پست پیشتاز',
+          cost: 0,
+          isFree: true,
+        };
+        return {
+          ...order,
+          shipping: {
+            ...baseShipping,
+            postalTrackingCode: postalCode || undefined,
+          },
+        };
+      })
+    );
+    setToastMessage(
+      postalCode
+        ? 'کد رهگیری پستی / تیپاکس برای سفارش ثبت شد.'
+        : 'کد رهگیری پستی سفارش پاک شد.'
+    );
+  };
+
+  const handleSaveDiscountCode = (rule: DiscountRule, originalCode?: string) => {
+    setDiscountCodes((prev) => {
+      if (originalCode) {
+        return prev.map((item) =>
+          item.code.toUpperCase() === originalCode.toUpperCase() ? rule : item
+        );
+      }
+      return [rule, ...prev];
+    });
+    setToastMessage(`کد تخفیف «${rule.code}» ذخیره شد.`);
+  };
+
+  const handleToggleDiscountCode = (code: string) => {
+    setDiscountCodes((prev) =>
+      prev.map((item) =>
+        item.code === code
+          ? { ...item, enabled: item.enabled === false ? true : false }
+          : item
+      )
+    );
+    setToastMessage(`وضعیت کد «${code}» به‌روزرسانی شد.`);
+  };
+
+  const handleDeleteDiscountCode = (code: string) => {
+    setDiscountCodes((prev) => prev.filter((item) => item.code !== code));
+    setToastMessage(`کد تخفیف «${code}» حذف شد.`);
+  };
+
+  const handleBulkUpdatePrices = (
+    categoryId: CategoryId,
+    direction: 'increase' | 'decrease',
+    percent: number,
+    roundToThousand: boolean,
+    includeOriginalPrice: boolean
+  ) => {
+    const factor =
+      direction === 'increase'
+        ? 1 + percent / 100
+        : Math.max(0.05, 1 - percent / 100);
+    const applyPrice = (raw: number) => {
+      let next = Math.round(raw * factor);
+      if (roundToThousand) {
+        next = Math.round(next / 1000) * 1000;
+      }
+      return Math.max(1000, next);
+    };
+
+    setStoredProducts((prev) =>
+      prev.map((product) => {
+        if (categoryId !== 'all' && product.category !== categoryId) {
+          return product;
+        }
+        return {
+          ...product,
+          price: applyPrice(product.price),
+          originalPrice:
+            includeOriginalPrice &&
+            typeof product.originalPrice === 'number' &&
+            product.originalPrice > 0
+              ? applyPrice(product.originalPrice)
+              : product.originalPrice,
+        };
+      })
+    );
+    setToastMessage('تغییر گروهی قیمت‌ها با موفقیت انجام شد.');
+  };
+
+  const handleExportBackup = (): StoreBackupPayload => ({
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    products: storedProducts,
+    categories,
+    orders,
+    discountCodes,
+    shippingSettings,
+    heroBanner,
+    footerSettings,
+    enabledPaymentIds,
+    cardToCardInfo,
+    gatewayConfigs,
+    reviews,
+    stockAlerts,
+    wishlistIds,
+  });
+
+  const handleRestoreBackup = (payload: StoreBackupPayload) => {
+    if (isValidProductsArray(payload.products)) {
+      setStoredProducts(payload.products);
+    }
+    if (isValidCategoriesArray(payload.categories)) {
+      setCategories(payload.categories);
+    }
+    if (isValidOrdersArray(payload.orders)) {
+      setOrders(payload.orders);
+    }
+    if (isValidDiscountCodesArray(payload.discountCodes)) {
+      setDiscountCodes(payload.discountCodes);
+    }
+    if (isValidShippingSettings(payload.shippingSettings)) {
+      setShippingSettings(payload.shippingSettings);
+    }
+    if (isValidHeroBanner(payload.heroBanner)) {
+      setHeroBanner(payload.heroBanner);
+    }
+    if (isValidFooterSettings(payload.footerSettings)) {
+      setFooterSettings(payload.footerSettings);
+    }
+    if (isValidPaymentIds(payload.enabledPaymentIds)) {
+      setEnabledPaymentIds(payload.enabledPaymentIds);
+    }
+    if (isValidCardInfo(payload.cardToCardInfo)) {
+      setCardToCardInfo(payload.cardToCardInfo);
+    }
+    if (isValidGatewayConfigs(payload.gatewayConfigs)) {
+      setGatewayConfigs(payload.gatewayConfigs);
+    }
+    if (isValidReviewsArray(payload.reviews)) {
+      setReviews(payload.reviews);
+    }
+    if (isValidStockAlertsArray(payload.stockAlerts)) {
+      setStockAlerts(payload.stockAlerts);
+    }
+    if (isValidWishlistArray(payload.wishlistIds)) {
+      setWishlistIds(payload.wishlistIds);
+    }
+    setCart([]);
+    setSelectedColors({});
+    setToastMessage('کل اطلاعات فروشگاه از فایل پشتیبان بازیابی شد.');
   };
 
   const handleResetDemoProducts = () => {
@@ -896,6 +1429,29 @@ export default function App() {
             setFooterSettings(DEFAULT_FOOTER_SETTINGS);
             setToastMessage('تنظیمات فوتر به حالت پیش‌فرض بازگردانده شد.');
           }}
+          reviews={reviews}
+          stockAlerts={stockAlerts}
+          onUpdateReviewStatus={handleUpdateReviewStatus}
+          onDeleteReview={handleDeleteReview}
+          onDeleteStockAlert={handleDeleteStockAlert}
+          discountCodes={discountCodes}
+          onSaveDiscountCode={handleSaveDiscountCode}
+          onToggleDiscountCode={handleToggleDiscountCode}
+          onDeleteDiscountCode={handleDeleteDiscountCode}
+          shippingSettings={shippingSettings}
+          onSaveShippingSettings={(next) => {
+            setShippingSettings(next);
+            setToastMessage('تنظیمات روش‌های ارسال ذخیره شد.');
+          }}
+          onUpdateOrderPostalTracking={handleUpdateOrderPostalTracking}
+          heroBanner={heroBanner}
+          onSaveHeroBanner={(next) => {
+            setHeroBanner(next);
+            setToastMessage('بنر اصلی صفحه اول به‌روزرسانی شد.');
+          }}
+          onBulkUpdatePrices={handleBulkUpdatePrices}
+          onExportBackup={handleExportBackup}
+          onRestoreBackup={handleRestoreBackup}
         />
 
         {toastMessage && (
@@ -911,6 +1467,7 @@ export default function App() {
             <span className="truncate">{toastMessage}</span>
           </div>
         )}
+        <OfflineIndicator />
       </div>
     );
   }
@@ -951,10 +1508,27 @@ export default function App() {
             allProducts={products}
             initialColor={activeProduct ? getActiveColor(activeProduct) : null}
             enabledPaymentIds={enabledPaymentIds}
+            isWishlisted={
+              activeProduct ? wishlistIds.includes(activeProduct.id) : false
+            }
+            wishlistIds={wishlistIds}
+            approvedReviews={
+              activeProduct
+                ? reviews.filter(
+                    (r) =>
+                      r.productId === activeProduct.id &&
+                      r.status === 'approved'
+                  )
+                : []
+            }
+            currentUser={currentUser}
+            onToggleWishlist={handleToggleWishlist}
+            onSubmitReview={handleSubmitReview}
+            onSubmitStockAlert={handleSubmitStockAlert}
             onBackHome={() => navigate({ name: 'home' })}
             onSelectCategory={handleSelectCategory}
             onOpenProduct={(target) =>
-              navigate({ name: 'product', productId: target.id })
+              navigate({ name: 'product', productId: getProductRouteId(target) })
             }
             onAddToCart={handleAddToCart}
             onOpenCart={() => setIsCartOpen(true)}
@@ -1007,6 +1581,14 @@ export default function App() {
               user={currentUser}
               ordersCount={orders.length}
               latestOrder={orders[0] ?? null}
+              wishlistedProducts={wishlistedProducts}
+              onToggleWishlist={handleToggleWishlist}
+              onOpenProduct={(target) =>
+                navigate({
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                })
+              }
               onUpdateProfile={(nextUser) => {
                 setUsers((prev) =>
                   prev.map((u) => (u.id === nextUser.id ? nextUser : u))
@@ -1041,7 +1623,10 @@ export default function App() {
 
         {route.name === 'home' && (
           <>
-            <HeroBanner onBrowseProducts={handleBrowseProducts} />
+            <HeroBanner
+              settings={heroBanner}
+              onBrowseProducts={handleBrowseProducts}
+            />
 
             <section
               id="products-section"
@@ -1118,6 +1703,8 @@ export default function App() {
                       key={product.id}
                       product={product}
                       selectedColor={getActiveColor(product)}
+                      isWishlisted={wishlistIds.includes(product.id)}
+                      onToggleWishlist={handleToggleWishlist}
                       onSelectColor={(color) =>
                         setSelectedColors((prev) => ({
                           ...prev,
@@ -1125,7 +1712,10 @@ export default function App() {
                         }))
                       }
                       onOpenQuickView={(target) =>
-                        navigate({ name: 'product', productId: target.id })
+                        navigate({
+                          name: 'product',
+                          productId: getProductRouteId(target),
+                        })
                       }
                     />
                   ))}
@@ -1154,6 +1744,8 @@ export default function App() {
         products={products}
         enabledPaymentIds={enabledPaymentIds}
         cardToCardInfo={cardToCardInfo}
+        discountCodes={discountCodes}
+        shippingSettings={shippingSettings}
         currentUser={currentUser}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}
@@ -1161,6 +1753,9 @@ export default function App() {
         onSubmitOrder={handleSubmitOrder}
         onOpenOrders={() => navigate({ name: 'orders' })}
       />
+
+      <FloatingSupportWidget footerSettings={footerSettings} />
+      <OfflineIndicator />
 
       {/* Feedback Toast */}
       {toastMessage && (

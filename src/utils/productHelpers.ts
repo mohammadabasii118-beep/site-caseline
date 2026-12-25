@@ -1,0 +1,110 @@
+import type { Product } from '../types/store';
+
+export function getVariantStockKey(
+  colorName: string,
+  selectedModel: string
+): string {
+  return `${colorName.trim()}__${selectedModel.trim()}`;
+}
+
+/**
+ * Returns the effective available stock for a specific (color, model) variant.
+ * Falls back cleanly to the product's total stock if no variant override exists.
+ */
+export function getEffectiveStock(
+  product: Product,
+  colorName?: string,
+  selectedModel?: string
+): number {
+  if (colorName && selectedModel && product.variantStocks) {
+    const key = getVariantStockKey(colorName, selectedModel);
+    if (
+      Object.prototype.hasOwnProperty.call(product.variantStocks, key) &&
+      typeof product.variantStocks[key] === 'number'
+    ) {
+      return Math.max(0, product.variantStocks[key]);
+    }
+  }
+  return Math.max(0, product.stock);
+}
+
+/**
+ * Returns discount percent (e.g., 20) if originalPrice is strictly greater than price.
+ */
+export function getProductDiscountPercent(product: Product): number | null {
+  if (
+    typeof product.originalPrice !== 'number' ||
+    product.originalPrice <= product.price ||
+    product.originalPrice <= 0
+  ) {
+    return null;
+  }
+  const pct = Math.round(
+    ((product.originalPrice - product.price) / product.originalPrice) * 100
+  );
+  return pct > 0 ? pct : null;
+}
+
+/**
+ * Returns ordered list of unique image URLs (main image first, then gallery).
+ */
+export function getProductGallery(product: Product): string[] {
+  const result: string[] = [];
+  if (product.imageUrl?.trim()) {
+    result.push(product.imageUrl.trim());
+  }
+  if (Array.isArray(product.galleryImages)) {
+    for (const url of product.galleryImages) {
+      const clean = url.trim();
+      if (clean && !result.includes(clean)) {
+        result.push(clean);
+      }
+    }
+  }
+  return result;
+}
+
+const COMPLEMENTARY_CATEGORY_MAP: Record<
+  Product['category'],
+  Product['category'][]
+> = {
+  case: ['glass', 'charger', 'earbuds'],
+  glass: ['case', 'charger', 'earbuds'],
+  earbuds: ['charger', 'case', 'storage'],
+  storage: ['charger', 'earbuds', 'case'],
+  charger: ['case', 'glass', 'storage'],
+};
+
+/**
+ * Picks up to 2 complementary cross-sell bundle products that are currently in stock.
+ */
+export function getBundleSuggestions(
+  product: Product,
+  allProducts: Product[],
+  limit = 2
+): Product[] {
+  const preferredOrder = COMPLEMENTARY_CATEGORY_MAP[product.category] || [];
+  const candidates = allProducts.filter(
+    (item) => item.id !== product.id && item.stock > 0
+  );
+  const picked: Product[] = [];
+
+  for (const cat of preferredOrder) {
+    const match = candidates.find(
+      (item) => item.category === cat && !picked.some((p) => p.id === item.id)
+    );
+    if (match) {
+      picked.push(match);
+      if (picked.length >= limit) return picked;
+    }
+  }
+
+  for (const fallback of candidates) {
+    if (!picked.some((p) => p.id === fallback.id)) {
+      picked.push(fallback);
+      if (picked.length >= limit) break;
+    }
+  }
+
+  return picked;
+}

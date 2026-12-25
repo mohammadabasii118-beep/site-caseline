@@ -1,9 +1,13 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Globe,
   ImagePlus,
   Link2,
   Plus,
+  Star,
   Trash2,
   Upload,
   X,
@@ -21,6 +25,8 @@ import {
   toPersianDigits,
 } from '../../utils/format';
 import { compressImageToBase64 } from '../../utils/imageCompress';
+import { getVariantStockKey } from '../../utils/productHelpers';
+import { normalizeSlug } from '../../utils/seo';
 import { ProductVisual } from '../ProductVisual';
 
 interface AdminProductFormProps {
@@ -49,6 +55,11 @@ export function AdminProductForm({
   const [priceInput, setPriceInput] = useState(
     initialProduct ? formatNumberFa(initialProduct.price) : ''
   );
+  const [originalPriceInput, setOriginalPriceInput] = useState(
+    initialProduct?.originalPrice
+      ? formatNumberFa(initialProduct.originalPrice)
+      : ''
+  );
   const [stockInput, setStockInput] = useState(
     initialProduct ? String(initialProduct.stock) : '10'
   );
@@ -59,16 +70,15 @@ export function AdminProductForm({
     initialProduct?.fullDescription ?? ''
   );
 
-  // Image handling (upload compressed Base64 OR URL)
+  // Image & Gallery handling (upload multiple compressed Base64 OR URL)
   const [imageMode, setImageMode] = useState<'upload' | 'url'>(
     initialProduct?.imageUrl?.startsWith('http') ? 'url' : 'upload'
   );
   const [imageUrl, setImageUrl] = useState(initialProduct?.imageUrl ?? '');
-  const [urlDraft, setUrlDraft] = useState(
-    initialProduct?.imageUrl?.startsWith('data:')
-      ? ''
-      : initialProduct?.imageUrl ?? ''
+  const [galleryImages, setGalleryImages] = useState<string[]>(
+    initialProduct?.galleryImages ?? []
   );
+  const [urlDraft, setUrlDraft] = useState('');
   const [compressedInfo, setCompressedInfo] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
@@ -90,20 +100,76 @@ export function AdminProductForm({
   );
   const [customModelInput, setCustomModelInput] = useState('');
 
+  // Variant inventory (optional overrides per color x model)
+  const [variantStockDrafts, setVariantStockDrafts] = useState<
+    Record<string, string>
+  >(() => {
+    const map: Record<string, string> = {};
+    if (initialProduct?.variantStocks) {
+      for (const [k, v] of Object.entries(initialProduct.variantStocks)) {
+        map[k] = String(v);
+      }
+    }
+    return map;
+  });
+  const [showVariantsMatrix, setShowVariantsMatrix] = useState(
+    Boolean(
+      initialProduct?.variantStocks &&
+        Object.keys(initialProduct.variantStocks).length > 0
+    )
+  );
+
+  // Optional SEO settings
+  const [metaTitle, setMetaTitle] = useState(initialProduct?.metaTitle ?? '');
+  const [metaDescription, setMetaDescription] = useState(
+    initialProduct?.metaDescription ?? ''
+  );
+  const [slug, setSlug] = useState(initialProduct?.slug ?? '');
+  const [showSeoPanel, setShowSeoPanel] = useState(
+    Boolean(
+      initialProduct?.metaTitle ||
+        initialProduct?.metaDescription ||
+        initialProduct?.slug
+    )
+  );
+
   // Form validation errors
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const allImagesList = [
+    ...(imageUrl.trim() ? [imageUrl.trim()] : []),
+    ...galleryImages.filter((u) => u.trim() && u.trim() !== imageUrl.trim()),
+  ];
+
   const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) return;
 
     setImageError(null);
     setIsCompressing(true);
     try {
-      const result = await compressImageToBase64(file);
-      setImageUrl(result.dataUrl);
+      const addedUrls: string[] = [];
+      let totalKb = 0;
+      for (const file of files.slice(0, 6)) {
+        const result = await compressImageToBase64(file);
+        addedUrls.push(result.dataUrl);
+        totalKb += result.sizeKb;
+      }
+
+      if (!imageUrl.trim() && addedUrls.length > 0) {
+        setImageUrl(addedUrls[0]);
+        const rest = addedUrls.slice(1);
+        if (rest.length > 0) {
+          setGalleryImages((prev) => [...prev, ...rest]);
+        }
+      } else {
+        setGalleryImages((prev) => [...prev, ...addedUrls]);
+      }
+
       setCompressedInfo(
-        `فشرده‌سازی انجام شد (${toPersianDigits(result.sizeKb)} کیلوبایت)`
+        `${toPersianDigits(addedUrls.length)} تصویر فشرده‌سازی و اضافه شد (${toPersianDigits(
+          Math.round(totalKb)
+        )} کیلوبایت)`
       );
     } catch (err) {
       setImageError(
@@ -128,8 +194,36 @@ export function AdminProductForm({
       return;
     }
     setImageError(null);
-    setImageUrl(trimmed);
-    setCompressedInfo('لینک تصویر ثبت شد.');
+    if (!imageUrl.trim()) {
+      setImageUrl(trimmed);
+    } else if (trimmed !== imageUrl.trim() && !galleryImages.includes(trimmed)) {
+      setGalleryImages((prev) => [...prev, trimmed]);
+    }
+    setUrlDraft('');
+    setCompressedInfo('لینک تصویر به گالری اضافه شد.');
+  };
+
+  const handleSetPrimaryImage = (targetUrl: string) => {
+    const currentMain = imageUrl.trim();
+    if (targetUrl === currentMain) return;
+    setImageUrl(targetUrl);
+    setGalleryImages((prev) => {
+      const withoutTarget = prev.filter((u) => u !== targetUrl);
+      if (currentMain && !withoutTarget.includes(currentMain)) {
+        return [currentMain, ...withoutTarget];
+      }
+      return withoutTarget;
+    });
+  };
+
+  const handleRemoveImage = (targetUrl: string) => {
+    if (targetUrl === imageUrl.trim()) {
+      const nextMain = galleryImages[0] ?? '';
+      setImageUrl(nextMain);
+      setGalleryImages((prev) => prev.slice(1));
+    } else {
+      setGalleryImages((prev) => prev.filter((u) => u !== targetUrl));
+    }
   };
 
   const handleAddColor = () => {
@@ -192,6 +286,9 @@ export function AdminProductForm({
 
     const cleanName = name.trim();
     const parsedPrice = parsePriceInput(priceInput);
+    const parsedOriginalPrice = originalPriceInput.trim()
+      ? parsePriceInput(originalPriceInput)
+      : null;
     const parsedStockRaw = toEnglishDigits(stockInput).replace(/[^\d]/g, '');
     const parsedStock = parsedStockRaw ? Number(parsedStockRaw) : NaN;
     const cleanDesc = description.trim();
@@ -201,6 +298,14 @@ export function AdminProductForm({
     }
     if (parsedPrice === null || parsedPrice <= 0) {
       nextErrors.price = 'قیمت معتبر به تومان وارد کنید.';
+    }
+    if (
+      parsedOriginalPrice !== null &&
+      parsedPrice !== null &&
+      parsedOriginalPrice <= parsedPrice
+    ) {
+      nextErrors.originalPrice =
+        'قیمت قبل از تخفیف باید بیشتر از قیمت فروش فعلی باشد.';
     }
     if (!Number.isFinite(parsedStock) || parsedStock < 0) {
       nextErrors.stock = 'موجودی انبار باید عددی برابر یا بزرگ‌تر از صفر باشد.';
@@ -222,6 +327,24 @@ export function AdminProductForm({
 
     const categoryDef = selectableCategories.find((c) => c.id === category);
     const effectiveImageUrl = imageUrl.trim() || undefined;
+    const cleanGallery = galleryImages
+      .map((u) => u.trim())
+      .filter((u) => u && u !== effectiveImageUrl);
+
+    // Build clean variantStocks only for active (color x model) combos with explicit numeric values
+    const variantStocks: Record<string, number> = {};
+    for (const color of colors) {
+      for (const model of compatibleModels) {
+        const key = getVariantStockKey(color.name, model);
+        const raw = variantStockDrafts[key];
+        if (typeof raw === 'string' && raw.trim() !== '') {
+          const digits = toEnglishDigits(raw).replace(/[^\d]/g, '');
+          if (digits !== '') {
+            variantStocks[key] = Math.max(0, Number(digits));
+          }
+        }
+      }
+    }
 
     const productPayload: Product = {
       id: initialProduct?.id || `prod-${Date.now()}`,
@@ -229,7 +352,13 @@ export function AdminProductForm({
       category,
       categoryLabel: categoryDef?.label || 'لوازم جانبی',
       price: parsedPrice!,
+      originalPrice:
+        parsedOriginalPrice !== null && parsedOriginalPrice > parsedPrice!
+          ? parsedOriginalPrice
+          : undefined,
       stock: parsedStock,
+      variantStocks:
+        Object.keys(variantStocks).length > 0 ? variantStocks : undefined,
       description: cleanDesc,
       fullDescription: fullDescription.trim() || cleanDesc,
       features:
@@ -241,7 +370,11 @@ export function AdminProductForm({
       compatibleModels,
       createdAt: initialProduct?.createdAt ?? Date.now(),
       imageUrl: effectiveImageUrl,
+      galleryImages: cleanGallery.length > 0 ? cleanGallery : undefined,
       visualKey: effectiveImageUrl ? undefined : initialProduct?.visualKey,
+      metaTitle: metaTitle.trim() || undefined,
+      metaDescription: metaDescription.trim() || undefined,
+      slug: slug.trim() ? normalizeSlug(slug) || undefined : undefined,
     };
 
     onSave(productPayload);
@@ -372,10 +505,57 @@ export function AdminProductForm({
 
             <div className="space-y-1.5">
               <label
+                htmlFor="admin-prod-original-price"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                قیمت قبل از تخفیف (اختیاری)
+              </label>
+              <input
+                id="admin-prod-original-price"
+                type="text"
+                inputMode="numeric"
+                value={originalPriceInput}
+                onChange={(e) => {
+                  const parsed = parsePriceInput(e.target.value);
+                  setOriginalPriceInput(
+                    parsed !== null ? formatNumberFa(parsed) : ''
+                  );
+                  if (errors.originalPrice) {
+                    setErrors((p) => ({ ...p, originalPrice: '' }));
+                  }
+                }}
+                placeholder="مثلاً ۹۹۰٬۰۰۰"
+                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 focus:outline-none transition-colors ${
+                  errors.originalPrice
+                    ? 'border-rose-400 bg-rose-50/40'
+                    : 'border-slate-200 bg-white focus:border-blue-600'
+                }`}
+              />
+              {errors.originalPrice ? (
+                <p className="text-xs text-rose-600">{errors.originalPrice}</p>
+              ) : (
+                (() => {
+                  const p = parsePriceInput(priceInput);
+                  const orig = parsePriceInput(originalPriceInput);
+                  if (p && orig && orig > p) {
+                    const pct = Math.round(((orig - p) / orig) * 100);
+                    return (
+                      <p className="text-[11px] font-medium text-emerald-700 tabular-nums">
+                        {toPersianDigits(pct)}٪ تخفیف روی کارت و صفحه محصول نمایش داده می‌شود.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
                 htmlFor="admin-prod-stock"
                 className="block text-xs font-semibold text-slate-700"
               >
-                موجودی انبار (عدد)
+                موجودی کل انبار (عدد)
               </label>
               <input
                 id="admin-prod-stock"
@@ -525,6 +705,233 @@ export function AdminProductForm({
               <p className="text-xs text-rose-600">{errors.models}</p>
             )}
           </div>
+
+          {/* Variant Inventory Matrix (Optional per Color × Model) */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowVariantsMatrix((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 transition-colors"
+            >
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  موجودی جداگانه به تفکیک رنگ و مدل (اختیاری)
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  اگر فیلدی خالی باشد، همان موجودی کل محصول ملاک قرار می‌گیرد.
+                </p>
+              </div>
+              {showVariantsMatrix ? (
+                <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+            </button>
+
+            {showVariantsMatrix && (
+              <div className="p-4 pt-2 border-t border-slate-200/70 overflow-x-auto">
+                {colors.length === 0 || compatibleModels.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    ابتدا حداقل یک رنگ و یک مدل گوشی اضافه کنید.
+                  </p>
+                ) : (
+                  <table className="w-full text-right text-xs">
+                    <thead>
+                      <tr className="text-slate-500 border-b border-slate-200/80">
+                        <th className="py-2 pl-2 font-semibold whitespace-nowrap">
+                          رنگ / مدل
+                        </th>
+                        {compatibleModels.map((model) => (
+                          <th
+                            key={model}
+                            className="py-2 px-2 font-semibold whitespace-nowrap"
+                          >
+                            {model}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/50">
+                      {colors.map((color) => (
+                        <tr key={color.name}>
+                          <td className="py-2 pl-2 whitespace-nowrap font-medium text-slate-800">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                style={{ backgroundColor: color.hex }}
+                              />
+                              {color.name}
+                            </span>
+                          </td>
+                          {compatibleModels.map((model) => {
+                            const key = getVariantStockKey(color.name, model);
+                            const val = variantStockDrafts[key] ?? '';
+                            return (
+                              <td key={model} className="py-1.5 px-1.5">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={toPersianDigits(val)}
+                                  onChange={(e) => {
+                                    const digits = toEnglishDigits(
+                                      e.target.value
+                                    ).replace(/[^\d]/g, '');
+                                    setVariantStockDrafts((prev) => ({
+                                      ...prev,
+                                      [key]: digits,
+                                    }));
+                                  }}
+                                  placeholder="پیش‌فرض"
+                                  aria-label={`موجودی ${color.name} ${model}`}
+                                  className="w-20 h-8 px-2 rounded-md border border-slate-200 bg-white text-center tabular-nums text-xs focus:border-blue-600 focus:outline-none"
+                                />
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Optional SEO Settings */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSeoPanel((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-slate-800">
+                    تنظیمات سئو (اختیاری)
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    عنوان گوگل، توضیحات متا و نامک آدرس برای رتبه بهتر در جستجو
+                  </p>
+                </div>
+              </div>
+              {showSeoPanel ? (
+                <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+            </button>
+
+            {showSeoPanel && (
+              <div className="p-4 pt-3 border-t border-slate-200/70 space-y-3.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-prod-meta-title"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      عنوان سئو (Meta Title)
+                    </label>
+                    <span
+                      className={`text-[11px] tabular-nums ${
+                        metaTitle.trim().length > 60
+                          ? 'text-amber-600 font-medium'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {toPersianDigits(metaTitle.trim().length)} / {toPersianDigits(60)}
+                    </span>
+                  </div>
+                  <input
+                    id="admin-prod-meta-title"
+                    type="text"
+                    value={metaTitle}
+                    onChange={(e) => setMetaTitle(e.target.value)}
+                    placeholder={
+                      name.trim()
+                        ? `مثلاً خرید ${name.trim()} | کیس لاین`
+                        : 'مثلاً خرید قاب چرمی مگ‌سیف آیفون ۱۶ | کیس لاین'
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-prod-meta-desc"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      توضیحات متا (Meta Description)
+                    </label>
+                    <span
+                      className={`text-[11px] tabular-nums ${
+                        metaDescription.trim().length > 160
+                          ? 'text-amber-600 font-medium'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {toPersianDigits(metaDescription.trim().length)} /{' '}
+                      {toPersianDigits(160)}
+                    </span>
+                  </div>
+                  <textarea
+                    id="admin-prod-meta-desc"
+                    rows={2}
+                    value={metaDescription}
+                    onChange={(e) => setMetaDescription(e.target.value)}
+                    placeholder="توضیح جذاب و کوتاه برای نمایش در نتایج گوگل (۱۲۰ تا ۱۶۰ کاراکتر)..."
+                    className="w-full p-2.5 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 leading-relaxed focus:border-blue-600 focus:outline-none resize-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-prod-slug"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    نامک آدرس صفحه (Slug)
+                  </label>
+                  <input
+                    id="admin-prod-slug"
+                    type="text"
+                    dir="ltr"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    placeholder="iphone-16-magsafe-case"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 text-left focus:border-blue-600 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+                    /product/
+                    {normalizeSlug(slug) || initialProduct?.id || 'product-id'}
+                  </p>
+                </div>
+
+                {/* Live Google Search Snippet Preview */}
+                <div className="p-3 rounded-lg bg-white border border-slate-200/80 space-y-1">
+                  <p className="text-[10px] font-semibold text-slate-400">
+                    پیش‌نمایش در گوگل
+                  </p>
+                  <p
+                    className="text-[11px] text-emerald-700 truncate"
+                    dir="ltr"
+                  >
+                    caseline.ir/product/
+                    {normalizeSlug(slug) || initialProduct?.id || 'product-id'}
+                  </p>
+                  <p className="text-sm font-semibold text-blue-700 line-clamp-1">
+                    {metaTitle.trim() ||
+                      `${name.trim() || 'نام محصول'} | کیس لاین`}
+                  </p>
+                  <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                    {metaDescription.trim() ||
+                      description.trim() ||
+                      'توضیح کوتاه محصول در نتایج جستجوی گوگل نمایش داده می‌شود.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Visual & Colors Column */}
@@ -567,27 +974,74 @@ export function AdminProductForm({
               </div>
             </div>
 
-            {/* Live Preview */}
+            {/* Live Main Preview */}
             <div className="relative aspect-[4/3] w-full rounded-lg bg-[#E7EDF3] overflow-hidden border border-slate-200/80">
               <ProductVisual
                 product={previewProduct}
                 selectedColorHex={colors[0]?.hex}
               />
-              {imageUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageUrl('');
-                    setUrlDraft('');
-                    setCompressedInfo(null);
-                  }}
-                  aria-label="حذف تصویر"
-                  className="absolute top-2 left-2 w-7 h-7 rounded-md bg-white/90 hover:bg-white text-slate-700 flex items-center justify-center shadow-sm cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
+
+            {/* Gallery Thumbnails Strip */}
+            {allImagesList.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-slate-500">
+                  تصاویر ثبت‌شده ({toPersianDigits(allImagesList.length)}) —
+                  برای اصلی کردن روی ستاره بزنید:
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {allImagesList.map((url, idx) => {
+                    const isMain = idx === 0 && url === imageUrl.trim();
+                    return (
+                      <div
+                        key={`${url.slice(0, 48)}-${idx}`}
+                        className={`relative aspect-square rounded-lg overflow-hidden bg-white border ${
+                          isMain
+                            ? 'border-blue-600 ring-2 ring-blue-100'
+                            : 'border-slate-200'
+                        }`}
+                      >
+                        <img
+                          src={url}
+                          alt={`تصویر ${toPersianDigits(idx + 1)}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-slate-950/60 flex items-center justify-between px-1 py-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSetPrimaryImage(url)}
+                            title={
+                              isMain ? 'تصویر اصلی' : 'تنظیم به عنوان تصویر اصلی'
+                            }
+                            aria-label="تنظیم به عنوان تصویر اصلی"
+                            className={`p-0.5 cursor-pointer ${
+                              isMain
+                                ? 'text-amber-400'
+                                : 'text-white/80 hover:text-amber-300'
+                            }`}
+                          >
+                            <Star
+                              className="w-3.5 h-3.5"
+                              fill={isMain ? 'currentColor' : 'none'}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(url)}
+                            title="حذف تصویر"
+                            aria-label="حذف تصویر"
+                            className="p-0.5 text-white/80 hover:text-rose-300 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {imageMode === 'upload' ? (
               <div className="space-y-2">
@@ -595,6 +1049,7 @@ export function AdminProductForm({
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -607,12 +1062,12 @@ export function AdminProductForm({
                   <ImagePlus className="w-4 h-4" />
                   <span>
                     {isCompressing
-                      ? 'در حال فشرده‌سازی تصویر...'
-                      : 'انتخاب عکس از سیستم یا گوشی'}
+                      ? 'در حال فشرده‌سازی تصاویر...'
+                      : 'انتخاب یک یا چند عکس از سیستم / گوشی'}
                   </span>
                 </button>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  تصویر به‌صورت خودکار با کیفیت مناسب فشرده شده و برای صرفه‌جویی در حافظه مرورگر به Base64 سبک تبدیل می‌شود.
+                  می‌توانید چند عکس را همزمان انتخاب کنید؛ همگی فشرده شده و اولین عکس به‌عنوان تصویر اصلی ثبت می‌شود.
                 </p>
               </div>
             ) : (

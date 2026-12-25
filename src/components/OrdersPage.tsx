@@ -55,12 +55,23 @@ export function OrdersPage({ orders, onBackHome }: OrdersPageProps) {
     orders[0]?.id ?? null
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedPostalId, setCopiedPostalId] = useState<string | null>(null);
 
   const handleCopy = async (order: Order) => {
     try {
       await navigator.clipboard.writeText(order.trackingCode);
       setCopiedId(order.id);
       window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const handleCopyPostal = async (orderId: string, code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedPostalId(orderId);
+      window.setTimeout(() => setCopiedPostalId(null), 1800);
     } catch {
       // Ignore clipboard failures
     }
@@ -230,6 +241,64 @@ export function OrdersPage({ orders, onBackHome }: OrdersPageProps) {
                         <span className="tabular-nums font-medium">
                           − {formatPriceToman(order.discountAmount)}
                         </span>
+                      </div>
+                    )}
+
+                    {order.shipping && (
+                      <div className="pt-2 border-t border-slate-200/70 text-xs text-slate-600 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <span className="text-slate-400">روش ارسال:</span>{' '}
+                            <span className="font-semibold text-slate-800">
+                              {order.shipping.methodTitle}
+                            </span>
+                          </span>
+                          <span
+                            className={`font-semibold tabular-nums ${
+                              order.shipping.isFree
+                                ? 'text-emerald-700'
+                                : 'text-slate-800'
+                            }`}
+                          >
+                            {order.shipping.isFree
+                              ? 'ارسال رایگان'
+                              : formatPriceToman(order.shipping.cost)}
+                          </span>
+                        </div>
+
+                        {order.shipping.postalTrackingCode && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-blue-900">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <Truck className="w-4 h-4 text-blue-600 shrink-0" />
+                              <span>کد رهگیری پستی / تیپاکس:</span>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span
+                                dir="ltr"
+                                className="font-bold tabular-nums tracking-wide"
+                              >
+                                {order.shipping.postalTrackingCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyPostal(
+                                    order.id,
+                                    order.shipping!.postalTrackingCode!
+                                  )
+                                }
+                                aria-label="کپی کد رهگیری پستی"
+                                className="p-1 rounded bg-white border border-blue-200 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                              >
+                                {copiedPostalId === order.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 

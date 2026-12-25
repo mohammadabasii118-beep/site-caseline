@@ -3,17 +3,26 @@ import {
   CheckCircle2,
   ChevronLeft,
   ClipboardList,
+  Heart,
   LogOut,
   UserRound,
 } from 'lucide-react';
-import type { Order, UserAccount } from '../types/store';
+import type { Order, Product, UserAccount } from '../types/store';
 import { generateSalt, hashPassword } from '../utils/auth';
-import { toEnglishDigits, toPersianDigits } from '../utils/format';
+import {
+  formatPriceToman,
+  toEnglishDigits,
+  toPersianDigits,
+} from '../utils/format';
+import { ProductVisual } from './ProductVisual';
 
 interface AccountPageProps {
   user: UserAccount;
   ordersCount: number;
   latestOrder: Order | null;
+  wishlistedProducts: Product[];
+  onToggleWishlist: (productId: string) => void;
+  onOpenProduct: (product: Product) => void;
   onUpdateProfile: (nextUser: UserAccount) => void;
   onLogout: () => void;
   onOpenOrders: () => void;
@@ -24,6 +33,9 @@ export function AccountPage({
   user,
   ordersCount,
   latestOrder,
+  wishlistedProducts,
+  onToggleWishlist,
+  onOpenProduct,
   onUpdateProfile,
   onLogout,
   onOpenOrders,
@@ -185,6 +197,70 @@ export function AccountPage({
           مشاهده سفارش‌ها
         </button>
       </div>
+
+      {/* Wishlist Section */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Heart className="w-4 h-4 text-rose-500" fill="currentColor" />
+            <h2 className="text-base font-bold text-slate-900">
+              محصولات علاقه‌مندی ({toPersianDigits(wishlistedProducts.length)})
+            </h2>
+          </div>
+          {wishlistedProducts.length === 0 && (
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
+            >
+              رفتن به فروشگاه
+            </button>
+          )}
+        </div>
+
+        {wishlistedProducts.length === 0 ? (
+          <p className="text-xs sm:text-sm text-slate-500">
+            هنوز محصولی را با آیکون قلب ذخیره نکرده‌اید.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {wishlistedProducts.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 p-3 flex items-center gap-3 hover:border-blue-300 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenProduct(item)}
+                  className="w-16 h-14 rounded-lg bg-[#E7EDF3] overflow-hidden shrink-0 cursor-pointer"
+                >
+                  <ProductVisual product={item} />
+                </button>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(item)}
+                    className="text-xs sm:text-sm font-semibold text-slate-900 hover:text-blue-700 text-right line-clamp-1 cursor-pointer"
+                  >
+                    {item.name}
+                  </button>
+                  <p className="text-xs font-bold text-blue-900 tabular-nums">
+                    {formatPriceToman(item.price)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggleWishlist(item.id)}
+                  aria-label={`حذف ${item.name} از علاقه‌مندی‌ها`}
+                  className="w-8 h-8 rounded-lg hover:bg-rose-50 text-rose-500 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Heart className="w-4 h-4" fill="currentColor" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
         {/* Profile Form */}

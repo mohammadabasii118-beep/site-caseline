@@ -93,3 +93,26 @@
     animation: none;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .caseline-invoice-print,
+  .caseline-invoice-print * {
+    visibility: visible !important;
+  }
+  .caseline-invoice-print {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 20px !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  .caseline-no-print {
+    display: none !important;
+  }
+}

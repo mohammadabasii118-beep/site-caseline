@@ -39,16 +39,22 @@ export interface Product {
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
   price: number;
+  originalPrice?: number;
   description: string;
   fullDescription?: string;
   features: string[];
   specs?: ProductSpec[];
   stock: number;
+  variantStocks?: Record<string, number>;
   colors: ProductColor[];
   compatibleModels: string[];
   createdAt?: number;
   imageUrl?: string;
+  galleryImages?: string[];
   visualKey?: StudioVisualKey;
+  metaTitle?: string;
+  metaDescription?: string;
+  slug?: string;
 }
 
 export interface CartItem {
@@ -66,10 +72,45 @@ export type OrderStatus =
   | 'تحویل داده شده';
 
 export interface DiscountRule {
+  id?: string;
   code: string;
   type: 'percent' | 'fixed';
   value: number;
   label: string;
+  enabled?: boolean;
+  expiresAt?: string;
+  maxUses?: number | null;
+  usedCount?: number;
+}
+
+export type ShippingMethodId = 'tehran_courier' | 'pishtaz' | 'tipax';
+
+export interface ShippingMethodConfig {
+  id: ShippingMethodId;
+  title: string;
+  subtitle: string;
+  cost: number;
+  enabled: boolean;
+}
+
+export interface ShippingSettings {
+  freeShippingThreshold: number;
+  methods: ShippingMethodConfig[];
+}
+
+export interface OrderShippingInfo {
+  methodId: ShippingMethodId;
+  methodTitle: string;
+  cost: number;
+  isFree: boolean;
+  postalTrackingCode?: string;
+}
+
+export interface HeroBannerSettings {
+  imageUrl: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
 }
 
 export interface OrderItemSnapshot {
@@ -170,4 +211,46 @@ export interface Order {
   discountAmount: number;
   totalAmount: number;
   payment?: OrderPaymentInfo;
+  shipping?: OrderShippingInfo;
+}
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  productName: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  createdAt: string;
+}
+
+export interface StockAlert {
+  id: string;
+  productId: string;
+  productName: string;
+  colorName: string;
+  selectedModel: string;
+  mobile: string;
+  createdAt: string;
+}
+
+export interface StoreBackupPayload {
+  version: 1;
+  exportedAt: string;
+  products: Product[];
+  categories: CategoryDefinition[];
+  orders: Order[];
+  discountCodes: DiscountRule[];
+  shippingSettings: ShippingSettings;
+  heroBanner: HeroBannerSettings;
+  footerSettings: FooterSettings;
+  enabledPaymentIds: PaymentMethodId[];
+  cardToCardInfo: CardToCardSettings;
+  gatewayConfigs: GatewayConfigsMap;
+  reviews: ProductReview[];
+  stockAlerts: StockAlert[];
+  wishlistIds: string[];
 }

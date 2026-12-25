@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "کیس لاین | فروشگاه لوازم جانبی موبایل",
+  "short_name": "کیس لاین",
+  "description": "فروشگاه آنلاین مینیمال کیس لاین برای خرید قاب گوشی، گلس، هندزفری، حافظه و شارژر با ارسال سریع.",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#2563EB",
+  "background_color": "#FFFFFF",
+  "categories": ["shopping"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

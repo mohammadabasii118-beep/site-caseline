@@ -1,10 +1,18 @@
+import { Heart } from 'lucide-react';
 import type { Product, ProductColor } from '../types/store';
-import { formatPriceToman, getStockLabel } from '../utils/format';
+import {
+  formatPriceToman,
+  getStockLabel,
+  toPersianDigits,
+} from '../utils/format';
+import { getProductDiscountPercent } from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductCardProps {
   product: Product;
   selectedColor: ProductColor;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onSelectColor: (color: ProductColor) => void;
   onOpenQuickView: (product: Product) => void;
 }
@@ -12,10 +20,13 @@ interface ProductCardProps {
 export function ProductCard({
   product,
   selectedColor,
+  isWishlisted = false,
+  onToggleWishlist,
   onSelectColor,
   onOpenQuickView,
 }: ProductCardProps) {
   const stockInfo = getStockLabel(product.stock);
+  const discountPct = getProductDiscountPercent(product);
   const stockColorClass =
     stockInfo.tone === 'out'
       ? 'text-slate-400'
@@ -46,6 +57,41 @@ export function ProductCard({
             product.stock <= 0 ? 'opacity-65 grayscale-[30%]' : ''
           }`}
         />
+
+        {/* Discount Percent Tag (only when originalPrice > price) */}
+        {discountPct !== null && (
+          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold tabular-nums shadow-sm">
+            {toPersianDigits(discountPct)}٪
+          </span>
+        )}
+
+        {/* Wishlist Heart Button */}
+        {onToggleWishlist && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWishlist(product.id);
+            }}
+            aria-label={
+              isWishlisted
+                ? `حذف ${product.name} از علاقه‌مندی‌ها`
+                : `افزودن ${product.name} به علاقه‌مندی‌ها`
+            }
+            aria-pressed={isWishlisted}
+            className={`absolute top-2.5 left-2.5 w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              isWishlisted
+                ? 'bg-white text-rose-600'
+                : 'bg-white/90 hover:bg-white text-slate-500 hover:text-rose-600'
+            }`}
+          >
+            <Heart
+              className="w-4 h-4"
+              strokeWidth={1.9}
+              fill={isWishlisted ? 'currentColor' : 'none'}
+            />
+          </button>
+        )}
       </div>
 
       {/* Card Body */}
@@ -67,9 +113,9 @@ export function ProductCard({
         </h3>
 
         {/* Color Swatches & Price Footer */}
-        <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+        <div className="mt-auto pt-3 border-t border-slate-100 flex items-end justify-between gap-2">
           <div
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 pb-0.5"
             onClick={(e) => e.stopPropagation()}
             role="group"
             aria-label={`رنگ‌بندی ${product.name}`}
@@ -106,13 +152,20 @@ export function ProductCard({
             })}
           </div>
 
-          <p
-            className={`text-sm sm:text-[15px] font-bold tabular-nums whitespace-nowrap ${
-              product.stock <= 0 ? 'text-slate-400' : 'text-blue-950'
-            }`}
-          >
-            {formatPriceToman(product.price)}
-          </p>
+          <div className="text-left leading-tight">
+            {discountPct !== null && product.originalPrice && (
+              <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
+                {formatPriceToman(product.originalPrice)}
+              </p>
+            )}
+            <p
+              className={`text-sm sm:text-[15px] font-bold tabular-nums whitespace-nowrap ${
+                product.stock <= 0 ? 'text-slate-400' : 'text-blue-950'
+              }`}
+            >
+              {formatPriceToman(product.price)}
+            </p>
+          </div>
         </div>
       </div>
     </article>

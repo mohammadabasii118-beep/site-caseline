@@ -15,6 +15,7 @@ import type {
   UserAccount,
 } from '../types/store';
 import { toPersianDigits } from '../utils/format';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   searchQuery: string;
@@ -424,8 +425,11 @@ export function Header({
             </div>
 
             {/* Quiet Drawer Footer */}
-            <div className="p-4 border-t border-slate-100 text-xs text-slate-400 text-center">
-              فروشگاه لوازم جانبی موبایل کیس لاین
+            <div className="p-4 border-t border-slate-100 space-y-3">
+              <PWAInstallButton variant="drawer" />
+              <p className="text-xs text-slate-400 text-center">
+                فروشگاه لوازم جانبی موبایل کیس لاین
+              </p>
             </div>
           </aside>
         </div>

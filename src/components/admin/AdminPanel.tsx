@@ -8,16 +8,22 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FolderTree,
   LayoutTemplate,
   Lock,
+  MessageSquare,
   Package,
   Pencil,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Settings,
+  SlidersHorizontal,
+  Tag,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
 import { formatOrderDateFa } from '../../data/discounts';
@@ -26,32 +32,49 @@ import type {
   CardToCardSettings,
   CategoryDefinition,
   CategoryId,
+  DiscountRule,
   FooterSettings,
   GatewayConfig,
   GatewayConfigsMap,
+  HeroBannerSettings,
   Order,
   OrderStatus,
   PaymentMethodId,
   Product,
+  ProductReview,
+  ReviewStatus,
+  ShippingSettings,
+  StockAlert,
+  StoreBackupPayload,
 } from '../../types/store';
+import { exportOrdersToCsv } from '../../utils/exportHelpers';
 import {
   formatPriceToman,
   toEnglishDigits,
   toPersianDigits,
 } from '../../utils/format';
 import { ProductVisual } from '../ProductVisual';
+import { AdminCouponsManager } from './AdminCouponsManager';
 import { AdminFooterManager } from './AdminFooterManager';
 import { AdminGatewaysManager } from './AdminGatewaysManager';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminProductForm } from './AdminProductForm';
+import { AdminReviewsAlertsManager } from './AdminReviewsAlertsManager';
+import { AdminShippingManager } from './AdminShippingManager';
+import { AdminStoreTools } from './AdminStoreTools';
+import { InvoicePrintModal } from './InvoicePrintModal';
 
 type AdminTab =
   | 'dashboard'
   | 'products'
   | 'menu'
   | 'orders'
+  | 'coupons'
+  | 'shipping'
+  | 'feedback'
   | 'gateways'
   | 'footer'
+  | 'tools'
   | 'settings';
 
 const ORDER_STATUS_OPTIONS: OrderStatus[] = [
@@ -85,6 +108,29 @@ interface AdminPanelProps {
   footerSettings: FooterSettings;
   onUpdateFooterSettings: (next: FooterSettings) => void;
   onResetFooterSettings: () => void;
+  reviews: ProductReview[];
+  stockAlerts: StockAlert[];
+  onUpdateReviewStatus: (reviewId: string, status: ReviewStatus) => void;
+  onDeleteReview: (reviewId: string) => void;
+  onDeleteStockAlert: (alertId: string) => void;
+  discountCodes: DiscountRule[];
+  onSaveDiscountCode: (rule: DiscountRule, originalCode?: string) => void;
+  onToggleDiscountCode: (code: string) => void;
+  onDeleteDiscountCode: (code: string) => void;
+  shippingSettings: ShippingSettings;
+  onSaveShippingSettings: (next: ShippingSettings) => void;
+  onUpdateOrderPostalTracking: (orderId: string, postalCode: string) => void;
+  heroBanner: HeroBannerSettings;
+  onSaveHeroBanner: (next: HeroBannerSettings) => void;
+  onBulkUpdatePrices: (
+    categoryId: CategoryId,
+    direction: 'increase' | 'decrease',
+    percent: number,
+    roundToThousand: boolean,
+    includeOriginalPrice: boolean
+  ) => void;
+  onExportBackup: () => StoreBackupPayload;
+  onRestoreBackup: (payload: StoreBackupPayload) => void;
 }
 
 export function AdminPanel({
@@ -111,6 +157,23 @@ export function AdminPanel({
   footerSettings,
   onUpdateFooterSettings,
   onResetFooterSettings,
+  reviews,
+  stockAlerts,
+  onUpdateReviewStatus,
+  onDeleteReview,
+  onDeleteStockAlert,
+  discountCodes,
+  onSaveDiscountCode,
+  onToggleDiscountCode,
+  onDeleteDiscountCode,
+  shippingSettings,
+  onSaveShippingSettings,
+  onUpdateOrderPostalTracking,
+  heroBanner,
+  onSaveHeroBanner,
+  onBulkUpdatePrices,
+  onExportBackup,
+  onRestoreBackup,
 }: AdminPanelProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -130,6 +193,8 @@ export function AdminPanel({
     OrderStatus | 'all'
   >('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [printingOrder, setPrintingOrder] = useState<Order | null>(null);
+  const [postalDrafts, setPostalDrafts] = useState<Record<string, string>>({});
 
   // Settings state
   const [currentPassInput, setCurrentPassInput] = useState('');
@@ -359,8 +424,12 @@ export function AdminPanel({
     { id: 'products', label: 'مدیریت محصولات', Icon: Package },
     { id: 'menu', label: 'منو و زیرمجموعه‌ها', Icon: FolderTree },
     { id: 'orders', label: 'مدیریت سفارش‌ها', Icon: ClipboardList },
+    { id: 'coupons', label: 'کدهای تخفیف', Icon: Tag },
+    { id: 'shipping', label: 'روش‌های ارسال', Icon: Truck },
+    { id: 'feedback', label: 'نظرات و خبرم کن', Icon: MessageSquare },
     { id: 'gateways', label: 'مدیریت درگاه‌ها', Icon: CreditCard },
     { id: 'footer', label: 'فوتر و تماس', Icon: LayoutTemplate },
+    { id: 'tools', label: 'بنر و ابزارها', Icon: SlidersHorizontal },
     { id: 'settings', label: 'تنظیمات پنل', Icon: Settings },
   ];
 
@@ -445,6 +514,17 @@ export function AdminPanel({
                       {toPersianDigits(PAYMENT_METHODS.length)}
                     </span>
                   )}
+                  {id === 'feedback' &&
+                    (() => {
+                      const count =
+                        reviews.filter((r) => r.status === 'pending').length +
+                        stockAlerts.length;
+                      return count > 0 ? (
+                        <span className="mr-auto text-[11px] tabular-nums text-amber-700 font-semibold">
+                          {toPersianDigits(count)}
+                        </span>
+                      ) : null;
+                    })()}
                 </button>
               );
             })}
@@ -915,23 +995,34 @@ export function AdminPanel({
                       تغییر وضعیت هر سفارش بلافاصله در بخش «سفارش‌های من» کاربر به‌روز می‌شود.
                     </p>
                   </div>
-                  <select
-                    value={orderStatusFilter}
-                    onChange={(e) =>
-                      setOrderStatusFilter(
-                        e.target.value as OrderStatus | 'all'
-                      )
-                    }
-                    aria-label="فیلتر وضعیت سفارش"
-                    className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">همه وضعیت‌ها</option>
-                    {ORDER_STATUS_OPTIONS.map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={orders.length === 0}
+                      onClick={() => exportOrdersToCsv(orders)}
+                      className="h-9 px-3 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>خروجی اکسل (CSV)</span>
+                    </button>
+                    <select
+                      value={orderStatusFilter}
+                      onChange={(e) =>
+                        setOrderStatusFilter(
+                          e.target.value as OrderStatus | 'all'
+                        )
+                      }
+                      aria-label="فیلتر وضعیت سفارش"
+                      className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
+                    >
+                      <option value="all">همه وضعیت‌ها</option>
+                      {ORDER_STATUS_OPTIONS.map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 {filteredOrders.length === 0 ? (
@@ -994,6 +1085,15 @@ export function AdminPanel({
                                   </option>
                                 ))}
                               </select>
+
+                              <button
+                                type="button"
+                                onClick={() => setPrintingOrder(order)}
+                                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:text-blue-700 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>چاپ فاکتور</span>
+                              </button>
 
                               <button
                                 type="button"
@@ -1093,14 +1193,70 @@ export function AdminPanel({
                                 </div>
                               )}
 
-                              <div className="pt-2 border-t border-slate-200/70 text-xs text-slate-600">
-                                <span className="font-semibold text-slate-700">
-                                  آدرس ارسال:
-                                </span>{' '}
-                                {order.customer.address} — کد پستی:{' '}
-                                <span className="tabular-nums">
-                                  {toPersianDigits(order.customer.postalCode)}
-                                </span>
+                              <div className="pt-2 border-t border-slate-200/70 text-xs text-slate-600 space-y-2.5">
+                                {order.shipping && (
+                                  <p>
+                                    <span className="font-semibold text-slate-700">
+                                      روش ارسال:
+                                    </span>{' '}
+                                    {order.shipping.methodTitle} (
+                                    {order.shipping.isFree
+                                      ? 'رایگان'
+                                      : formatPriceToman(order.shipping.cost)}
+                                    )
+                                  </p>
+                                )}
+                                <p>
+                                  <span className="font-semibold text-slate-700">
+                                    آدرس ارسال:
+                                  </span>{' '}
+                                  {order.customer.address} — کد پستی:{' '}
+                                  <span className="tabular-nums">
+                                    {toPersianDigits(order.customer.postalCode)}
+                                  </span>
+                                </p>
+
+                                {/* Postal / Tipax Tracking Code Editor */}
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                                  <label
+                                    htmlFor={`postal-code-${order.id}`}
+                                    className="font-semibold text-slate-700 shrink-0"
+                                  >
+                                    کد رهگیری پستی / تیپاکس:
+                                  </label>
+                                  <input
+                                    id={`postal-code-${order.id}`}
+                                    type="text"
+                                    dir="ltr"
+                                    value={
+                                      postalDrafts[order.id] ??
+                                      order.shipping?.postalTrackingCode ??
+                                      ''
+                                    }
+                                    onChange={(e) =>
+                                      setPostalDrafts((prev) => ({
+                                        ...prev,
+                                        [order.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="مثلاً 1234567890123456"
+                                    className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-left tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const val = (
+                                        postalDrafts[order.id] ??
+                                        order.shipping?.postalTrackingCode ??
+                                        ''
+                                      ).trim();
+                                      onUpdateOrderPostalTracking(order.id, val);
+                                    }}
+                                    className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                                  >
+                                    ثبت کد مرسوله
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           )}
@@ -1110,6 +1266,35 @@ export function AdminPanel({
                   </ul>
                 )}
               </div>
+            )}
+
+            {/* TAB: COUPONS */}
+            {activeTab === 'coupons' && (
+              <AdminCouponsManager
+                discountCodes={discountCodes}
+                onSaveCode={onSaveDiscountCode}
+                onToggleCode={onToggleDiscountCode}
+                onDeleteCode={onDeleteDiscountCode}
+              />
+            )}
+
+            {/* TAB: SHIPPING */}
+            {activeTab === 'shipping' && (
+              <AdminShippingManager
+                shippingSettings={shippingSettings}
+                onSaveShippingSettings={onSaveShippingSettings}
+              />
+            )}
+
+            {/* TAB: REVIEWS & BACK-IN-STOCK ALERTS */}
+            {activeTab === 'feedback' && (
+              <AdminReviewsAlertsManager
+                reviews={reviews}
+                stockAlerts={stockAlerts}
+                onUpdateReviewStatus={onUpdateReviewStatus}
+                onDeleteReview={onDeleteReview}
+                onDeleteStockAlert={onDeleteStockAlert}
+              />
             )}
 
             {/* TAB: PAYMENT GATEWAYS */}
@@ -1130,6 +1315,20 @@ export function AdminPanel({
                 footerSettings={footerSettings}
                 onUpdateFooterSettings={onUpdateFooterSettings}
                 onResetFooterSettings={onResetFooterSettings}
+              />
+            )}
+
+            {/* TAB: BANNER & STORE TOOLS */}
+            {activeTab === 'tools' && (
+              <AdminStoreTools
+                products={products}
+                categories={categories}
+                orders={orders}
+                heroBanner={heroBanner}
+                onSaveHeroBanner={onSaveHeroBanner}
+                onBulkUpdatePrices={onBulkUpdatePrices}
+                onExportBackup={onExportBackup}
+                onRestoreBackup={onRestoreBackup}
               />
             )}
 
@@ -1292,6 +1491,12 @@ export function AdminPanel({
           </div>
         </main>
       </div>
+
+      <InvoicePrintModal
+        order={printingOrder}
+        footerSettings={footerSettings}
+        onClose={() => setPrintingOrder(null)}
+      />
     </div>
   );
 }

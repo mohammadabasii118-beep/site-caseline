@@ -14,17 +14,19 @@ import {
   ShoppingBag,
   Tag,
   Trash2,
+  Truck,
   Wallet,
   X,
 } from 'lucide-react';
 import {
   calculateDiscountAmount,
-  findDiscountRule,
+  validateDiscountRule,
 } from '../data/discounts';
 import {
   calculateInstallmentSplit,
   PAYMENT_METHODS,
 } from '../data/paymentMethods';
+import { calculateShippingCost } from '../data/shipping';
 import type {
   CardToCardSettings,
   CartItem,
@@ -32,8 +34,11 @@ import type {
   DiscountRule,
   Order,
   OrderPaymentInfo,
+  OrderShippingInfo,
   PaymentMethodId,
   Product,
+  ShippingMethodId,
+  ShippingSettings,
   UserAccount,
 } from '../types/store';
 import {
@@ -42,6 +47,7 @@ import {
   toPersianDigits,
 } from '../utils/format';
 import { compressImageToBase64 } from '../utils/imageCompress';
+import { getEffectiveStock } from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 type DrawerStep = 'cart' | 'checkout' | 'gateway' | 'card_to_card' | 'success';
@@ -53,6 +59,8 @@ interface CartDrawerProps {
   products: Product[];
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
+  discountCodes: DiscountRule[];
+  shippingSettings: ShippingSettings;
   currentUser?: UserAccount | null;
   onUpdateQuantity: (
     productId: string,
@@ -69,7 +77,8 @@ interface CartDrawerProps {
   onSubmitOrder: (
     customer: CustomerInfo,
     discountRule: DiscountRule | null,
-    paymentInfo: OrderPaymentInfo
+    paymentInfo: OrderPaymentInfo,
+    shippingInfo: OrderShippingInfo
   ) => Order | null;
   onOpenOrders: () => void;
 }
@@ -88,6 +97,8 @@ export function CartDrawer({
   products,
   enabledPaymentIds,
   cardToCardInfo,
+  discountCodes,
+  shippingSettings,
   currentUser = null,
   onUpdateQuantity,
   onRemoveItem,
@@ -109,9 +120,17 @@ export function CartDrawer({
     enabledPaymentIds.includes(method.id)
   );
 
+  const availableShippingMethods = shippingSettings.methods.filter(
+    (m) => m.enabled
+  );
+
   const [selectedPaymentId, setSelectedPaymentId] = useState<PaymentMethodId>(
     availablePaymentMethods[0]?.id || 'online'
   );
+  const [selectedShippingId, setSelectedShippingId] =
+    useState<ShippingMethodId>(
+      availableShippingMethods[0]?.id || 'pishtaz'
+    );
 
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -137,6 +156,15 @@ export function CartDrawer({
       setSelectedPaymentId(availablePaymentMethods[0]?.id || 'online');
     }
   }, [enabledPaymentIds, selectedPaymentId, availablePaymentMethods]);
+
+  useEffect(() => {
+    if (
+      availableShippingMethods.length > 0 &&
+      !availableShippingMethods.some((m) => m.id === selectedShippingId)
+    ) {
+      setSelectedShippingId(availableShippingMethods[0].id);
+    }
+  }, [availableShippingMethods, selectedShippingId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -209,7 +237,25 @@ export function CartDrawer({
     0
   );
   const discountAmount = calculateDiscountAmount(subtotal, appliedDiscount);
-  const finalTotal = Math.max(0, subtotal - discountAmount);
+  const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
+
+  const selectedShippingMethod =
+    availableShippingMethods.find((m) => m.id === selectedShippingId) ||
+    availableShippingMethods[0] ||
+    shippingSettings.methods[0];
+
+  const shippingCalc = calculateShippingCost(
+    subtotalAfterDiscount,
+    selectedShippingMethod,
+    shippingSettings
+  );
+  const shippingCost = shippingCalc.cost;
+  const remainingForFreeShipping =
+    shippingSettings.freeShippingThreshold > 0
+      ? Math.max(0, shippingSettings.freeShippingThreshold - subtotalAfterDiscount)
+      : 0;
+
+  const finalTotal = subtotalAfterDiscount + shippingCost;
   const totalUnits = enrichedItems.reduce(
     (sum, { item }) => sum + item.quantity,
     0
@@ -225,30 +271,25 @@ export function CartDrawer({
     selectedMethod.installmentCount
   );
 
+  const sampleActiveCodes = discountCodes
+    .filter((c) => c.enabled !== false)
+    .slice(0, 2);
+
   const handleApplyDiscount = () => {
-    const trimmed = discountInput.trim();
-    if (!trimmed) {
+    const result = validateDiscountRule(discountInput, discountCodes);
+    if (!result.rule) {
       setDiscountFeedback({
         type: 'error',
-        text: 'لطفاً کد تخفیف را وارد کنید.',
+        text: result.error || 'کد تخفیف واردشده معتبر نیست.',
       });
       return;
     }
 
-    const rule = findDiscountRule(trimmed);
-    if (!rule) {
-      setDiscountFeedback({
-        type: 'error',
-        text: 'کد تخفیف واردشده معتبر نیست.',
-      });
-      return;
-    }
-
-    setAppliedDiscount(rule);
-    setDiscountInput(rule.code);
+    setAppliedDiscount(result.rule);
+    setDiscountInput(result.rule.code);
     setDiscountFeedback({
       type: 'success',
-      text: `کد ${rule.code} اعمال شد (${rule.label}).`,
+      text: `کد ${result.rule.code} اعمال شد (${result.rule.label}).`,
     });
   };
 
@@ -315,7 +356,19 @@ export function CartDrawer({
       receiptImageUrl: extraReceipt?.receiptImageUrl,
     };
 
-    const order = onSubmitOrder(customer, appliedDiscount, paymentInfo);
+    const shippingInfo: OrderShippingInfo = {
+      methodId: selectedShippingMethod.id,
+      methodTitle: selectedShippingMethod.title,
+      cost: shippingCost,
+      isFree: shippingCalc.isFree,
+    };
+
+    const order = onSubmitOrder(
+      customer,
+      appliedDiscount,
+      paymentInfo,
+      shippingInfo
+    );
     if (!order) return;
 
     setCompletedOrder(order);
@@ -500,7 +553,12 @@ export function CartDrawer({
                   <ul className="divide-y divide-slate-100">
                     {enrichedItems.map(({ item, product }) => {
                       const key = `${item.productId}-${item.colorName}-${item.selectedModel}`;
-                      const atMaxStock = item.quantity >= product.stock;
+                      const maxStock = getEffectiveStock(
+                        product,
+                        item.colorName,
+                        item.selectedModel
+                      );
+                      const atMaxStock = item.quantity >= maxStock;
                       return (
                         <li key={key} className="py-4 first:pt-0 flex gap-3.5">
                           <div className="w-20 h-20 rounded-lg bg-[#E7EDF3] overflow-hidden shrink-0 border border-slate-200/70">
@@ -645,26 +703,23 @@ export function CartDrawer({
                       >
                         {discountFeedback.text}
                       </p>
-                    ) : (
+                    ) : sampleActiveCodes.length > 0 ? (
                       <p className="text-xs text-slate-400">
-                        کدهای فعال نمونه:{' '}
-                        <button
-                          type="button"
-                          onClick={() => setDiscountInput('CASELINE10')}
-                          className="text-blue-600 hover:underline font-medium cursor-pointer"
-                        >
-                          CASELINE10
-                        </button>{' '}
-                        ·{' '}
-                        <button
-                          type="button"
-                          onClick={() => setDiscountInput('WELCOME')}
-                          className="text-blue-600 hover:underline font-medium cursor-pointer"
-                        >
-                          WELCOME
-                        </button>
+                        کدهای فعال:{' '}
+                        {sampleActiveCodes.map((c, idx) => (
+                          <span key={c.code}>
+                            {idx > 0 && ' · '}
+                            <button
+                              type="button"
+                              onClick={() => setDiscountInput(c.code)}
+                              className="text-blue-600 hover:underline font-medium cursor-pointer"
+                            >
+                              {c.code}
+                            </button>
+                          </span>
+                        ))}
                       </p>
-                    )}
+                    ) : null}
                   </div>
                 </>
               )}
@@ -687,12 +742,21 @@ export function CartDrawer({
                       </span>
                     </div>
                   )}
+                  {shippingSettings.freeShippingThreshold > 0 && (
+                    <p className="text-[11px] text-slate-500 pt-0.5">
+                      {remainingForFreeShipping === 0
+                        ? 'سفارش شما مشمول ارسال رایگان است.'
+                        : `${formatPriceToman(
+                            remainingForFreeShipping
+                          )} تا ارسال رایگان باقی مانده است.`}
+                    </p>
+                  )}
                   <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between">
                     <span className="font-semibold text-slate-900">
-                      مبلغ قابل پرداخت
+                      جمع کالاها پس از تخفیف
                     </span>
                     <span className="text-base font-bold text-blue-900 tabular-nums">
-                      {formatPriceToman(finalTotal)}
+                      {formatPriceToman(subtotalAfterDiscount)}
                     </span>
                   </div>
                 </div>
@@ -876,10 +940,86 @@ export function CartDrawer({
                 </div>
               </div>
 
+              {/* Shipping Method Selector */}
+              <div className="pt-4 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-500">
+                    ۲. انتخاب روش ارسال
+                  </p>
+                  {shippingSettings.freeShippingThreshold > 0 &&
+                    remainingForFreeShipping === 0 && (
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        ارسال رایگان فعال شد
+                      </span>
+                    )}
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label="انتخاب روش ارسال"
+                  className="space-y-2"
+                >
+                  {availableShippingMethods.map((method) => {
+                    const active = method.id === selectedShippingMethod.id;
+                    const calc = calculateShippingCost(
+                      subtotalAfterDiscount,
+                      method,
+                      shippingSettings
+                    );
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setSelectedShippingId(method.id)}
+                        className={`w-full p-3 rounded-xl border text-right transition-all cursor-pointer flex items-start gap-3 ${
+                          active
+                            ? 'border-blue-600 bg-blue-50/60'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                            active
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <Truck className="w-4 h-4" strokeWidth={1.9} />
+                        </span>
+
+                        <div className="flex-1 min-w-0 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {method.title}
+                            </span>
+                            <span
+                              className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                                calc.isFree
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-800'
+                              }`}
+                            >
+                              {calc.isFree
+                                ? 'رایگان'
+                                : formatPriceToman(calc.cost)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {method.subtitle}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Payment Method Selector */}
               <div className="pt-4 border-t border-slate-100 space-y-2.5">
                 <p className="text-xs font-bold text-slate-500">
-                  ۲. انتخاب درگاه پرداخت (نقدی و اقساطی)
+                  ۳. انتخاب درگاه پرداخت (نقدی و اقساطی)
                 </p>
 
                 <div
@@ -974,6 +1114,18 @@ export function CartDrawer({
                     </span>
                   </div>
                 )}
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>ارسال ({selectedShippingMethod.title})</span>
+                  <span
+                    className={`tabular-nums font-medium ${
+                      shippingCalc.isFree ? 'text-emerald-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {shippingCalc.isFree
+                      ? 'رایگان'
+                      : formatPriceToman(shippingCost)}
+                  </span>
+                </div>
                 <div className="flex items-center justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-200/80">
                   <span>مبلغ نهایی سفارش</span>
                   <span className="text-blue-900 tabular-nums">
@@ -1269,7 +1421,19 @@ export function CartDrawer({
                   )}
                 </button>
               </div>
-              <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
+              {completedOrder.shipping && (
+                <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
+                  <span>روش ارسال</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {completedOrder.shipping.methodTitle} (
+                    {completedOrder.shipping.isFree
+                      ? 'رایگان'
+                      : formatPriceToman(completedOrder.shipping.cost)}
+                    )
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between text-xs text-slate-600">
                 <span>روش پرداخت</span>
                 <span className="font-semibold text-slate-900">
                   {completedOrder.payment?.methodTitle || 'ثبت مستقیم'}
