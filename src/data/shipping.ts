@@ -48,10 +48,49 @@ export function calculateShippingCost(
   return { cost: baseCost, isFree: baseCost === 0 };
 }
 
+export const DEFAULT_HERO_SLIDES = [
+  {
+    id: 'slide-leopard',
+    imageUrl: '/assets/aistudio/photo_2026-12-25_23-13-02_6920d0bc.jpg',
+    kicker: 'سری ویژه · بافت مخملی',
+    title: 'قاب‌های پلنگی با لمس مخملی و استایل خاص',
+    subtitle:
+      'در سه رنگ خاکستری، برگندی و صورتی با محافظت دقیق لنز و طراحی مینیمال برای استفاده روزمره.',
+    ctaLabel: 'مشاهده محصولات',
+  },
+  {
+    id: 'slide-burgundy',
+    imageUrl: '/assets/aistudio/photo_2026-12-18_00-43-11_45df6a91.jpg',
+    kicker: 'محبوب‌ترین رنگ فصل',
+    title: 'سادگی لوکس با فریم متالیک برگندی',
+    subtitle:
+      'بافت مات ضد اثر انگشت، برش دقیق دکمه‌ها و محافظت یکپارچه از ماژول دوربین.',
+    ctaLabel: 'مشاهده قاب‌ها',
+  },
+  {
+    id: 'slide-metal-frame',
+    imageUrl: '/assets/aistudio/photo_2026-12-25_23-14-17_7e3f2991.jpg',
+    kicker: 'سری Metal Pure Frame',
+    title: 'محافظت دقیق با حاشیه فلزی و پشت شفاف',
+    subtitle:
+      'مقاوم در برابر ضربه و خط‌وخش، بدون پنهان کردن رنگ اصلی و طراحی گوشی شما.',
+    ctaLabel: 'بررسی مدل‌ها',
+  },
+  {
+    id: 'slide-croc-ring',
+    imageUrl: '/assets/aistudio/photo_2026-12-16_18-51-34_d747e5c4.jpg',
+    kicker: 'کالکشن خاص · همراه هولدر',
+    title: 'قاب مشکی کروکودیل با حلقه نگه‌دارنده',
+    subtitle:
+      'طراحی براق و چشم‌نواز همراه استند تاشو نقره‌ای برای نگه‌داشتن راحت در دست و روی میز.',
+    ctaLabel: 'مشاهده جزئیات',
+  },
+];
+
 export const DEFAULT_HERO_BANNER: HeroBannerSettings = {
-  imageUrl: HERO_IMAGE_URL,
-  title: 'لوازم جانبی مینیمال، انتخابی دقیق برای هر روز',
-  subtitle:
-    'مجموعه‌ای گزیده از قاب مگ‌سیف، گلس سرامیکی، هندزفری، حافظه و شارژرهای استاندارد با طراحی ساده و دوام بالا.',
-  ctaLabel: 'مشاهده محصولات',
+  imageUrl: DEFAULT_HERO_SLIDES[0].imageUrl || HERO_IMAGE_URL,
+  title: DEFAULT_HERO_SLIDES[0].title,
+  subtitle: DEFAULT_HERO_SLIDES[0].subtitle,
+  ctaLabel: DEFAULT_HERO_SLIDES[0].ctaLabel,
+  slides: DEFAULT_HERO_SLIDES,
 };
