@@ -264,19 +264,11 @@ function parseVmessPayload(rawUrl: string): {
         tag: 'proxy',
         protocol: 'vmess',
         settings: {
-          vnext: [
-            {
-              address: host,
-              port,
-              users: [
-                {
-                  id,
-                  alterId: Math.max(0, Number(data.aid) || 0),
-                  security: String(data.scy || 'auto'),
-                },
-              ],
-            },
-          ],
+          address: host,
+          port,
+          id,
+          alterId: Math.max(0, Number(data.aid) || 0),
+          security: String(data.scy || 'auto'),
         },
         streamSettings,
       },
@@ -356,7 +348,7 @@ function buildXrayStreamSettings(params: {
       path: params.wsPath || '/',
     };
     if (params.wsHost) {
-      wsSettings.headers = { Host: params.wsHost };
+      wsSettings.host = params.wsHost;
     }
     stream.wsSettings = wsSettings;
   } else if (network === 'grpc') {
@@ -449,19 +441,11 @@ function parseVlessOrTrojan(
             tag: 'proxy',
             protocol: 'vless',
             settings: {
-              vnext: [
-                {
-                  address: host,
-                  port,
-                  users: [
-                    {
-                      id: credential,
-                      encryption: q.get('encryption') || 'none',
-                      ...(q.get('flow') ? { flow: q.get('flow') } : {}),
-                    },
-                  ],
-                },
-              ],
+              address: host,
+              port,
+              id: credential,
+              encryption: q.get('encryption') || 'none',
+              ...(q.get('flow') ? { flow: q.get('flow') } : {}),
             },
             streamSettings,
           }
@@ -469,13 +453,9 @@ function parseVlessOrTrojan(
             tag: 'proxy',
             protocol: 'trojan',
             settings: {
-              servers: [
-                {
-                  address: host,
-                  port,
-                  password: credential,
-                },
-              ],
+              address: host,
+              port,
+              password: credential,
             },
             streamSettings,
           };
@@ -804,19 +784,21 @@ async function ensureXrayForConfig(
   });
   await fs.rename(XRAY_CONFIG_TEMP, XRAY_CONFIG_FILE);
 
-  let spawnStderr = '';
+  let spawnOutput = '';
   const child = spawn(binary, ['run', '-config', XRAY_CONFIG_FILE], {
     shell: false,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   xrayProcess = child;
   xrayActiveProxyUrl = proxyUrl;
 
-  child.stderr?.on('data', (chunk: Buffer) => {
-    if (spawnStderr.length < 600) {
-      spawnStderr += chunk.toString('utf8');
+  const collectOutput = (chunk: Buffer) => {
+    if (spawnOutput.length < 1500) {
+      spawnOutput += chunk.toString('utf8');
     }
-  });
+  };
+  child.stdout?.on('data', collectOutput);
+  child.stderr?.on('data', collectOutput);
 
   child.once('exit', () => {
     if (xrayProcess === child) {
@@ -829,12 +811,19 @@ async function ensureXrayForConfig(
   const ready = await waitForTcpPort(XRAY_LOCAL_HOST, XRAY_LOCAL_PORT, 3500);
   if (!ready) {
     await stopXrayProcess();
-    const detail = spawnStderr.trim().split('\n').slice(-1)[0];
+    const lines = spawnOutput
+      .trim()
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const errLine =
+      lines.find((l) => l.toLowerCase().includes('failed to start')) ||
+      lines.slice(-1)[0];
     return {
       ok: false,
       xrayInstalled: true,
-      error: detail
-        ? `اجرای xray-core ناموفق بود: ${maskSecrets(detail)}`
+      error: errLine
+        ? `اجرای xray-core ناموفق بود: ${maskSecrets(errLine).slice(0, 220)}`
         : 'سرویس xray-core روی پورت محلی 10808 بالا نیامد. تنظیمات لینک VPN را بررسی کنید.',
     };
   }
