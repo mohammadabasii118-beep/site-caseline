@@ -251,105 +251,105 @@ export function AdminPanel({
     });
   };
 
-  // Lock Screen View
+  // Dedicated Full-Page Lock Screen View (/admin)
   if (!isUnlocked) {
     return (
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[3px]"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="admin-lock-title"
-        onClick={onClose}
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="animate-modal-in w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
-        >
-          <div className="px-5 h-14 border-b border-slate-100 flex items-center justify-between">
-            <span className="text-sm font-bold text-slate-900">
+      <div className="min-h-screen w-full bg-slate-100 flex flex-col">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <span className="text-lg font-bold text-slate-900">
               کیس <span className="text-blue-600">لاین</span>
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="بستن صفحه ورود مدیریت"
-              className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <span aria-hidden="true" className="text-slate-300">
+              /
+            </span>
+            <span className="text-sm font-medium text-slate-600">
+              ورود مدیر
+            </span>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="p-6 space-y-5">
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                <Lock className="w-5 h-5" strokeWidth={1.9} />
-              </div>
-              <h2
-                id="admin-lock-title"
-                className="text-lg font-bold text-slate-900"
-              >
-                ورود به پنل مدیریت
-              </h2>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                این بخش برای مدیریت محصولات و سفارش‌ها قفل است. رمز عبور را وارد کنید.
-              </p>
-            </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+          >
+            بازگشت به فروشگاه
+          </button>
+        </header>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-password-input"
-                className="block text-xs font-semibold text-slate-700"
-              >
-                رمز عبور
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-password-input"
-                  type={showPassword ? 'text' : 'password'}
-                  dir="ltr"
-                  autoFocus
-                  value={passwordInput}
-                  onChange={(e) => {
-                    setPasswordInput(e.target.value);
-                    if (loginError) setLoginError(null);
-                  }}
-                  placeholder="••••"
-                  className={`w-full h-11 pr-3 pl-10 rounded-lg border text-sm text-center tracking-widest text-slate-900 focus:outline-none transition-colors ${
-                    loginError
-                      ? 'border-rose-400 bg-rose-50/40'
-                      : 'border-slate-200 bg-slate-50 focus:border-blue-600 focus:bg-white'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+        <main className="flex-1 flex items-center justify-center p-4">
+          <div className="animate-modal-in w-full max-w-sm bg-white rounded-2xl border border-slate-200/90 shadow-lg overflow-hidden">
+            <form onSubmit={handleLoginSubmit} className="p-6 sm:p-7 space-y-5">
+              <div className="text-center space-y-2">
+                <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <Lock className="w-5 h-5" strokeWidth={1.9} />
+                </div>
+                <h1
+                  id="admin-lock-title"
+                  className="text-lg font-bold text-slate-900"
                 >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
+                  ورود به پنل مدیریت
+                </h1>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  این صفحه اختصاصی مدیر فروشگاه است. لطفاً رمز عبور خود را وارد کنید.
+                </p>
               </div>
-              {loginError && (
-                <p className="text-xs text-rose-600">{loginError}</p>
-              )}
-              <p className="text-[11px] text-slate-400 pt-0.5 text-center">
-                رمز پیش‌فرض: <span className="font-semibold tabular-nums">1234</span>{' '}
-                (قابل تغییر در تنظیمات پنل)
-              </p>
-            </div>
 
-            <button
-              type="submit"
-              className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
-            >
-              ورود به داشبورد
-            </button>
-          </form>
-        </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-password-input"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  رمز عبور
+                </label>
+                <div className="relative">
+                  <input
+                    id="admin-password-input"
+                    type={showPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    autoFocus
+                    value={passwordInput}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      if (loginError) setLoginError(null);
+                    }}
+                    placeholder="••••"
+                    className={`w-full h-11 pr-3 pl-10 rounded-lg border text-sm text-center tracking-widest text-slate-900 focus:outline-none transition-colors ${
+                      loginError
+                        ? 'border-rose-400 bg-rose-50/40'
+                        : 'border-slate-200 bg-slate-50 focus:border-blue-600 focus:bg-white'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+                {loginError && (
+                  <p className="text-xs text-rose-600">{loginError}</p>
+                )}
+                <p className="text-[11px] text-slate-400 pt-0.5 text-center">
+                  رمز عبور از بخش تنظیمات پنل مدیریت قابل تغییر است.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                ورود به داشبورد
+              </button>
+            </form>
+          </div>
+        </main>
       </div>
     );
   }

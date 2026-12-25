@@ -102,11 +102,7 @@ export function Footer({
                   </a>
                 ))}
               </div>
-            ) : (
-              <p className="text-xs text-slate-400">
-                لینک شبکه‌های اجتماعی از طریق پنل مدیریت قابل افزودن است.
-              </p>
-            )}
+            ) : null}
           </div>
 
           {/* Categories */}
@@ -272,7 +268,7 @@ export function Footer({
                       {footerSettings.enamadLabel || 'نماد اعتماد الکترونیک (اینماد)'}
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      جایگاه رزروشده (قابل ثبت لینک در پنل مدیریت)
+                      در حال دریافت تاییدیه رسمی
                     </p>
                   </div>
                 </div>

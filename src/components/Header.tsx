@@ -6,10 +6,14 @@ import {
   Menu,
   Search,
   ShoppingBag,
-  SlidersHorizontal,
+  UserRound,
   X,
 } from 'lucide-react';
-import type { CategoryDefinition, CategoryId } from '../types/store';
+import type {
+  CategoryDefinition,
+  CategoryId,
+  UserAccount,
+} from '../types/store';
 import { toPersianDigits } from '../utils/format';
 
 interface HeaderProps {
@@ -17,6 +21,7 @@ interface HeaderProps {
   onSearchChange: (value: string) => void;
   cartCount: number;
   ordersCount: number;
+  currentUser: UserAccount | null;
   categories: CategoryDefinition[];
   activeCategory: CategoryId;
   activeSubcategory: string | null;
@@ -24,7 +29,7 @@ interface HeaderProps {
   onSelectSubcategory: (categoryId: CategoryId, subcategory: string) => void;
   onOpenCart: () => void;
   onOpenOrders: () => void;
-  onOpenAdmin: () => void;
+  onOpenAccount: () => void;
   onResetHome: () => void;
 }
 
@@ -33,6 +38,7 @@ export function Header({
   onSearchChange,
   cartCount,
   ordersCount,
+  currentUser,
   categories,
   activeCategory,
   activeSubcategory,
@@ -40,7 +46,7 @@ export function Header({
   onSelectSubcategory,
   onOpenCart,
   onOpenOrders,
-  onOpenAdmin,
+  onOpenAccount,
   onResetHome,
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -167,12 +173,16 @@ export function Header({
 
             <button
               type="button"
-              onClick={onOpenAdmin}
-              aria-label="پنل مدیریت"
+              onClick={onOpenAccount}
+              aria-label={currentUser ? 'حساب کاربری' : 'ورود یا ثبت‌نام'}
               className="hidden lg:flex h-10 px-3.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50/70 transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
-              <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
-              <span>پنل مدیریت</span>
+              <UserRound className="w-4 h-4" strokeWidth={1.75} />
+              <span className="max-w-[110px] truncate">
+                {currentUser
+                  ? currentUser.fullName.split(' ')[0]
+                  : 'ورود / ثبت‌نام'}
+              </span>
             </button>
 
             <button
@@ -309,15 +319,19 @@ export function Header({
                   type="button"
                   onClick={() => {
                     setIsMenuOpen(false);
-                    onOpenAdmin();
+                    onOpenAccount();
                   }}
                   className="w-full h-11 px-3 rounded-lg text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-3 transition-colors cursor-pointer"
                 >
-                  <SlidersHorizontal
+                  <UserRound
                     className="w-4 h-4 text-slate-500"
                     strokeWidth={1.8}
                   />
-                  <span>پنل مدیریت</span>
+                  <span>
+                    {currentUser
+                      ? `حساب کاربری (${currentUser.fullName.split(' ')[0]})`
+                      : 'ورود / ثبت‌نام'}
+                  </span>
                 </button>
               </nav>
 

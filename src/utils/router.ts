@@ -1,0 +1,72 @@
+import type { GuideModalId } from '../data/footerInfo';
+
+export type AppRoute =
+  | { name: 'home' }
+  | { name: 'product'; productId: string }
+  | { name: 'orders' }
+  | { name: 'auth' }
+  | { name: 'account' }
+  | { name: 'guide'; guideId: GuideModalId }
+  | { name: 'admin' };
+
+const GUIDE_IDS = new Set<string>(['shipping', 'returns', 'faq', 'privacy']);
+
+export function parseRoute(pathname: string, hash = ''): AppRoute {
+  const cleanHash = hash.replace(/^#/, '').replace(/\/+$/, '');
+  const cleanPath = (
+    cleanHash.startsWith('/') ? cleanHash : pathname
+  ).replace(/\/+$/, '');
+
+  if (cleanPath === '/admin') {
+    return { name: 'admin' };
+  }
+
+  if (cleanPath === '/orders') {
+    return { name: 'orders' };
+  }
+
+  if (cleanPath === '/auth' || cleanPath === '/login' || cleanPath === '/register') {
+    return { name: 'auth' };
+  }
+
+  if (cleanPath === '/account' || cleanPath === '/profile') {
+    return { name: 'account' };
+  }
+
+  if (cleanPath.startsWith('/product/')) {
+    const rawId = cleanPath.slice('/product/'.length).trim();
+    if (rawId) {
+      try {
+        return { name: 'product', productId: decodeURIComponent(rawId) };
+      } catch {
+        return { name: 'product', productId: rawId };
+      }
+    }
+  }
+
+  const slug = cleanPath.replace(/^\/+/, '');
+  if (GUIDE_IDS.has(slug)) {
+    return { name: 'guide', guideId: slug as GuideModalId };
+  }
+
+  return { name: 'home' };
+}
+
+export function getRoutePath(route: AppRoute): string {
+  switch (route.name) {
+    case 'home':
+      return '/';
+    case 'admin':
+      return '/admin';
+    case 'orders':
+      return '/orders';
+    case 'auth':
+      return '/auth';
+    case 'account':
+      return '/account';
+    case 'product':
+      return `/product/${encodeURIComponent(route.productId)}`;
+    case 'guide':
+      return `/${route.guideId}`;
+  }
+}

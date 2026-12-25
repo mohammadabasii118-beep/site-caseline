@@ -134,6 +134,17 @@ export interface FooterSettings {
   copyrightText: string;
 }
 
+export interface UserAccount {
+  id: string;
+  fullName: string;
+  mobile: string;
+  passwordHash: string;
+  passwordSalt: string;
+  defaultAddress?: string;
+  defaultPostalCode?: string;
+  createdAt: string;
+}
+
 export interface OrderPaymentInfo {
   methodId: PaymentMethodId;
   methodTitle: string;

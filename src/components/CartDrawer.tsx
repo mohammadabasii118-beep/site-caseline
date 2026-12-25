@@ -34,6 +34,7 @@ import type {
   OrderPaymentInfo,
   PaymentMethodId,
   Product,
+  UserAccount,
 } from '../types/store';
 import {
   formatPriceToman,
@@ -52,6 +53,7 @@ interface CartDrawerProps {
   products: Product[];
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
+  currentUser?: UserAccount | null;
   onUpdateQuantity: (
     productId: string,
     colorName: string,
@@ -86,6 +88,7 @@ export function CartDrawer({
   products,
   enabledPaymentIds,
   cardToCardInfo,
+  currentUser = null,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
@@ -174,6 +177,19 @@ export function CartDrawer({
       setDiscountInput('');
     }
   }, [items.length, appliedDiscount]);
+
+  useEffect(() => {
+    if (isOpen && step === 'checkout' && currentUser) {
+      setFullName((prev) => prev || currentUser.fullName);
+      setMobile((prev) => prev || currentUser.mobile);
+      if (currentUser.defaultAddress) {
+        setAddress((prev) => prev || currentUser.defaultAddress || '');
+      }
+      if (currentUser.defaultPostalCode) {
+        setPostalCode((prev) => prev || currentUser.defaultPostalCode || '');
+      }
+    }
+  }, [isOpen, step, currentUser]);
 
   if (!isOpen) {
     return null;

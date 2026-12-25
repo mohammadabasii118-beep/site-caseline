@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, SearchX, X } from 'lucide-react';
+import { AccountPage } from './components/AccountPage';
 import { AdminPanel } from './components/admin/AdminPanel';
+import { AuthPage } from './components/AuthPage';
 import { CartDrawer } from './components/CartDrawer';
 import { CategoryBar } from './components/CategoryBar';
 import { Footer } from './components/Footer';
+import { GuidePage } from './components/GuidePage';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
-import { InfoModal } from './components/InfoModal';
-import { OrdersModal } from './components/OrdersModal';
+import { OrdersPage } from './components/OrdersPage';
 import { ProductCard } from './components/ProductCard';
-import { QuickViewModal } from './components/QuickViewModal';
+import { ProductPage } from './components/ProductPage';
 import { SmartFilterBar } from './components/SmartFilterBar';
 import {
   calculateDiscountAmount,
@@ -17,6 +19,7 @@ import {
 } from './data/discounts';
 import {
   DEFAULT_FOOTER_SETTINGS,
+  STORE_GUIDE_SECTIONS,
   type GuideModalId,
 } from './data/footerInfo';
 import {
@@ -51,8 +54,10 @@ import type {
   Product,
   ProductColor,
   SortOption,
+  UserAccount,
 } from './types/store';
 import { parsePriceInput } from './utils/format';
+import { getRoutePath, parseRoute, type AppRoute } from './utils/router';
 
 const PRODUCTS_STORAGE_KEY = 'caseline_products_v1';
 const CART_STORAGE_KEY = 'caseline_cart_v1';
@@ -63,6 +68,8 @@ const PAYMENT_METHODS_STORAGE_KEY = 'caseline_payment_methods_v2';
 const CARD_INFO_STORAGE_KEY = 'caseline_card_info_v1';
 const GATEWAY_CONFIGS_STORAGE_KEY = 'caseline_gateway_configs_v1';
 const FOOTER_SETTINGS_STORAGE_KEY = 'caseline_footer_settings_v1';
+const USERS_STORAGE_KEY = 'caseline_users_v1';
+const CURRENT_USER_STORAGE_KEY = 'caseline_current_user_id_v1';
 
 const STANDARD_BRAND_SET = new Set<string>([
   'آیفون',
@@ -192,6 +199,26 @@ function isValidFooterSettings(value: unknown): value is FooterSettings {
   );
 }
 
+function isValidUsersArray(value: unknown): value is UserAccount[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (u) =>
+        u &&
+        typeof u === 'object' &&
+        typeof u.id === 'string' &&
+        typeof u.fullName === 'string' &&
+        typeof u.mobile === 'string' &&
+        typeof u.passwordHash === 'string' &&
+        typeof u.passwordSalt === 'string'
+    )
+  );
+}
+
+function isValidUserId(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
 function matchesPhoneBrand(product: Product, brand: PhoneBrandFilter): boolean {
   if (brand === 'all') return true;
   return product.compatibleModels.some((model) => model.includes(brand));
@@ -273,6 +300,58 @@ export default function App() {
       isValidFooterSettings
     );
 
+  const [users, setUsers] = useLocalStorageState<UserAccount[]>(
+    USERS_STORAGE_KEY,
+    [],
+    isValidUsersArray
+  );
+
+  const [currentUserId, setCurrentUserId] = useLocalStorageState<string | null>(
+    CURRENT_USER_STORAGE_KEY,
+    null,
+    isValidUserId
+  );
+
+  const currentUser = useMemo(
+    () =>
+      currentUserId
+        ? users.find((user) => user.id === currentUserId) ?? null
+        : null,
+    [users, currentUserId]
+  );
+
+  // Unified URL-backed Route State
+  const [route, setRoute] = useState<AppRoute>(() => {
+    if (typeof window === 'undefined') return { name: 'home' };
+    return parseRoute(window.location.pathname, window.location.hash);
+  });
+
+  const navigate = (nextRoute: AppRoute, options?: { scrollTop?: boolean }) => {
+    const nextPath = getRoutePath(nextRoute);
+    if (typeof window !== 'undefined') {
+      const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (currentPath !== nextPath || window.location.hash) {
+        window.history.pushState({}, '', nextPath);
+      }
+    }
+    setRoute(nextRoute);
+    if (options?.scrollTop !== false) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setRoute(parseRoute(window.location.pathname, window.location.hash));
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
   // Storefront Filter States
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [customSubcategory, setCustomSubcategory] = useState<string | null>(
@@ -289,12 +368,32 @@ export default function App() {
     Record<string, ProductColor>
   >({});
 
-  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isOrdersOpen, setIsOrdersOpen] = useState(false);
-  const [isAdminOpen, setIsAdminOpen] = useState(false);
-  const [activeGuideId, setActiveGuideId] = useState<GuideModalId | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const activeProduct = useMemo(() => {
+    if (route.name !== 'product') return null;
+    return products.find((p) => p.id === route.productId) ?? null;
+  }, [route, products]);
+
+  // Dynamic Page Title
+  useEffect(() => {
+    if (route.name === 'admin') {
+      document.title = 'پنل مدیریت | کیس لاین';
+    } else if (route.name === 'orders') {
+      document.title = 'سفارش‌های من | کیس لاین';
+    } else if (route.name === 'auth') {
+      document.title = 'ورود و ثبت‌نام | کیس لاین';
+    } else if (route.name === 'account') {
+      document.title = 'حساب کاربری | کیس لاین';
+    } else if (route.name === 'guide') {
+      document.title = `${STORE_GUIDE_SECTIONS[route.guideId].title} | کیس لاین`;
+    } else if (route.name === 'product' && activeProduct) {
+      document.title = `${activeProduct.name} | کیس لاین`;
+    } else {
+      document.title = 'کیس لاین | فروشگاه لوازم جانبی موبایل';
+    }
+  }, [route, activeProduct]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -415,6 +514,14 @@ export default function App() {
   const handleSelectCategory = (id: CategoryId) => {
     setActiveCategory(id);
     setCustomSubcategory(null);
+    if (route.name !== 'home') {
+      navigate({ name: 'home' }, { scrollTop: false });
+      window.setTimeout(() => {
+        document
+          .getElementById('products-section')
+          ?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    }
   };
 
   const handleSelectSubcategory = (
@@ -428,6 +535,14 @@ export default function App() {
     } else {
       setActiveBrand('all');
       setCustomSubcategory(subcategory);
+    }
+    if (route.name !== 'home') {
+      navigate({ name: 'home' }, { scrollTop: false });
+      window.setTimeout(() => {
+        document
+          .getElementById('products-section')
+          ?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
     }
   };
 
@@ -663,10 +778,6 @@ export default function App() {
       return next;
     });
 
-    if (quickViewProduct?.id === savedProduct.id) {
-      setQuickViewProduct(savedProduct);
-    }
-
     setToastMessage(`محصول «${savedProduct.name}» ذخیره شد.`);
   };
 
@@ -678,9 +789,6 @@ export default function App() {
       delete next[productId];
       return next;
     });
-    if (quickViewProduct?.id === productId) {
-      setQuickViewProduct(null);
-    }
     setToastMessage('محصول از فروشگاه حذف شد.');
   };
 
@@ -697,7 +805,6 @@ export default function App() {
     setStoredProducts(INITIAL_PRODUCTS);
     setSelectedColors({});
     setCart([]);
-    setQuickViewProduct(null);
     setToastMessage('فهرست محصولات به حالت اولیه بازگردانده شد.');
   };
 
@@ -718,117 +825,315 @@ export default function App() {
       ?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  if (route.name === 'admin') {
+    return (
+      <div className="min-h-screen bg-slate-100 text-slate-900">
+        <AdminPanel
+          isOpen
+          onClose={() => navigate({ name: 'home' })}
+          products={products}
+          categories={categories}
+          orders={orders}
+          adminPassword={adminPassword}
+          onChangePassword={(nextPass) => {
+            setAdminPassword(nextPass);
+            setToastMessage('رمز عبور پنل مدیریت به‌روزرسانی شد.');
+          }}
+          onSaveProduct={handleSaveProduct}
+          onDeleteProduct={handleDeleteProduct}
+          onUpdateOrderStatus={handleUpdateOrderStatus}
+          onResetDemoProducts={handleResetDemoProducts}
+          onAddSubcategory={handleAddSubcategory}
+          onRemoveSubcategory={handleRemoveSubcategory}
+          onResetMenu={handleResetMenu}
+          enabledPaymentIds={enabledPaymentIds}
+          onTogglePaymentMethod={(id) => {
+            const target = PAYMENT_METHODS.find((m) => m.id === id);
+            const wasEnabled = enabledPaymentIds.includes(id);
+            if (wasEnabled && enabledPaymentIds.length <= 1) {
+              setToastMessage('حداقل یک روش پرداخت باید فعال بماند.');
+              return;
+            }
+            setEnabledPaymentIds((prev) => {
+              if (prev.includes(id)) {
+                if (prev.length <= 1) return prev;
+                return prev.filter((item) => item !== id);
+              }
+              return [...prev, id];
+            });
+            if (target) {
+              setToastMessage(
+                wasEnabled
+                  ? `«${target.title}» غیرفعال شد.`
+                  : `«${target.title}» فعال شد.`
+              );
+            }
+          }}
+          cardToCardInfo={cardToCardInfo}
+          onUpdateCardToCardInfo={(next) => {
+            setCardToCardInfo(next);
+            setToastMessage('اطلاعات حساب کارت‌به‌کارت به‌روزرسانی شد.');
+          }}
+          gatewayConfigs={gatewayConfigs}
+          onUpdateGatewayConfig={(id, nextConfig) => {
+            setGatewayConfigs((prev) => ({
+              ...prev,
+              [id]: nextConfig,
+            }));
+            const target = PAYMENT_METHODS.find((m) => m.id === id);
+            setToastMessage(
+              target
+                ? `تنظیمات «${target.title}» ذخیره شد.`
+                : 'تنظیمات درگاه ذخیره شد.'
+            );
+          }}
+          footerSettings={footerSettings}
+          onUpdateFooterSettings={(next) => {
+            setFooterSettings(next);
+            setToastMessage('تنظیمات فوتر و اطلاعات تماس ذخیره شد.');
+          }}
+          onResetFooterSettings={() => {
+            setFooterSettings(DEFAULT_FOOTER_SETTINGS);
+            setToastMessage('تنظیمات فوتر به حالت پیش‌فرض بازگردانده شد.');
+          }}
+        />
+
+        {toastMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="animate-toast-in fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-xl flex items-center gap-2 max-w-[92vw]"
+          >
+            <CheckCircle2
+              className="w-4 h-4 text-blue-400 shrink-0"
+              strokeWidth={2}
+            />
+            <span className="truncate">{toastMessage}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Header
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val);
+          if (route.name !== 'home' && val.trim() !== '') {
+            navigate({ name: 'home' }, { scrollTop: false });
+          }
+        }}
         cartCount={totalCartCount}
         ordersCount={orders.length}
+        currentUser={currentUser}
         categories={categories}
         activeCategory={activeCategory}
         activeSubcategory={activeSubcategoryDisplay}
         onSelectCategory={handleSelectCategory}
         onSelectSubcategory={handleSelectSubcategory}
         onOpenCart={() => setIsCartOpen(true)}
-        onOpenOrders={() => setIsOrdersOpen(true)}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        onOpenOrders={() => navigate({ name: 'orders' })}
+        onOpenAccount={() =>
+          navigate(currentUser ? { name: 'account' } : { name: 'auth' })
+        }
         onResetHome={() => {
           handleResetFilters();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigate({ name: 'home' });
         }}
       />
 
       <main className="flex-1">
-        <HeroBanner onBrowseProducts={handleBrowseProducts} />
-
-        <section
-          id="products-section"
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-5 scroll-mt-20"
-        >
-          <CategoryBar
-            categories={categories}
-            activeCategory={activeCategory}
+        {route.name === 'product' && (
+          <ProductPage
+            product={activeProduct}
+            allProducts={products}
+            initialColor={activeProduct ? getActiveColor(activeProduct) : null}
+            enabledPaymentIds={enabledPaymentIds}
+            onBackHome={() => navigate({ name: 'home' })}
             onSelectCategory={handleSelectCategory}
-            resultCount={filteredProducts.length}
+            onOpenProduct={(target) =>
+              navigate({ name: 'product', productId: target.id })
+            }
+            onAddToCart={handleAddToCart}
+            onOpenCart={() => setIsCartOpen(true)}
+            getActiveColor={getActiveColor}
+            onSelectCardColor={(productId, color) =>
+              setSelectedColors((prev) => ({
+                ...prev,
+                [productId]: color,
+              }))
+            }
           />
+        )}
 
-          <SmartFilterBar
-            brandOptions={PHONE_BRAND_FILTERS}
-            sortOptions={SORT_OPTIONS}
-            activeBrand={activeBrand}
-            onBrandChange={(brand) => {
-              setActiveBrand(brand);
-              setCustomSubcategory(null);
+        {route.name === 'orders' && (
+          <OrdersPage
+            orders={orders}
+            onBackHome={() => navigate({ name: 'home' })}
+          />
+        )}
+
+        {route.name === 'guide' && (
+          <GuidePage
+            guideId={route.guideId}
+            onSelectGuide={(guideId) => navigate({ name: 'guide', guideId })}
+            onBackHome={() => navigate({ name: 'home' })}
+          />
+        )}
+
+        {route.name === 'auth' && (
+          <AuthPage
+            users={users}
+            onRegisterSuccess={(newUser) => {
+              setUsers((prev) => [newUser, ...prev]);
+              setCurrentUserId(newUser.id);
+              setToastMessage(`خوش آمدید، ${newUser.fullName}!`);
+              navigate({ name: 'account' });
             }}
-            minPriceInput={minPriceInput}
-            maxPriceInput={maxPriceInput}
-            onMinPriceChange={setMinPriceInput}
-            onMaxPriceChange={setMaxPriceInput}
-            inStockOnly={inStockOnly}
-            onInStockChange={setInStockOnly}
-            sortBy={sortBy}
-            onSortChange={setSortBy}
-            hasActiveFilters={hasActiveFilters}
-            activeFilterCount={activeSmartFilterCount}
-            onResetFilters={handleResetFilters}
+            onLoginSuccess={(user) => {
+              setCurrentUserId(user.id);
+              setToastMessage(`سلام ${user.fullName}، با موفقیت وارد شدید.`);
+              navigate({ name: 'account' });
+            }}
+            onBackHome={() => navigate({ name: 'home' })}
           />
+        )}
 
-          {customSubcategory && (
-            <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600">
-              <span>زیرمجموعه انتخاب‌شده:</span>
-              <span className="font-semibold text-blue-700 inline-flex items-center gap-1.5 bg-blue-50 px-2.5 py-1 rounded-md">
-                {customSubcategory}
-                <button
-                  type="button"
-                  onClick={() => setCustomSubcategory(null)}
-                  aria-label="حذف فیلتر زیرمجموعه"
-                  className="hover:text-blue-900 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </span>
-            </div>
-          )}
-
-          {filteredProducts.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 py-16 px-6 text-center flex flex-col items-center gap-3 mt-4">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                <SearchX className="w-6 h-6" strokeWidth={1.6} />
-              </div>
-              <h2 className="text-base font-bold text-slate-900">
-                محصولی با این فیلترها پیدا نشد
-              </h2>
-              <p className="text-sm text-slate-500 max-w-sm">
-                محدوده قیمت، مدل گوشی یا عبارت جستجو را تغییر دهید یا همه فیلترها را پاک کنید.
-              </p>
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="mt-2 h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors cursor-pointer"
-              >
-                پاک کردن فیلترها
-              </button>
-            </div>
+        {route.name === 'account' &&
+          (currentUser ? (
+            <AccountPage
+              user={currentUser}
+              ordersCount={orders.length}
+              latestOrder={orders[0] ?? null}
+              onUpdateProfile={(nextUser) => {
+                setUsers((prev) =>
+                  prev.map((u) => (u.id === nextUser.id ? nextUser : u))
+                );
+                setToastMessage('اطلاعات حساب کاربری به‌روزرسانی شد.');
+              }}
+              onLogout={() => {
+                setCurrentUserId(null);
+                setToastMessage('از حساب کاربری خارج شدید.');
+                navigate({ name: 'home' });
+              }}
+              onOpenOrders={() => navigate({ name: 'orders' })}
+              onBackHome={() => navigate({ name: 'home' })}
+            />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6 pt-3">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  selectedColor={getActiveColor(product)}
-                  onSelectColor={(color) =>
-                    setSelectedColors((prev) => ({
-                      ...prev,
-                      [product.id]: color,
-                    }))
-                  }
-                  onOpenQuickView={(target) => setQuickViewProduct(target)}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+            <AuthPage
+              users={users}
+              onRegisterSuccess={(newUser) => {
+                setUsers((prev) => [newUser, ...prev]);
+                setCurrentUserId(newUser.id);
+                setToastMessage(`خوش آمدید، ${newUser.fullName}!`);
+                navigate({ name: 'account' });
+              }}
+              onLoginSuccess={(user) => {
+                setCurrentUserId(user.id);
+                setToastMessage(`سلام ${user.fullName}، با موفقیت وارد شدید.`);
+                navigate({ name: 'account' });
+              }}
+              onBackHome={() => navigate({ name: 'home' })}
+            />
+          ))}
+
+        {route.name === 'home' && (
+          <>
+            <HeroBanner onBrowseProducts={handleBrowseProducts} />
+
+            <section
+              id="products-section"
+              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-5 scroll-mt-20"
+            >
+              <CategoryBar
+                categories={categories}
+                activeCategory={activeCategory}
+                onSelectCategory={handleSelectCategory}
+                resultCount={filteredProducts.length}
+              />
+
+              <SmartFilterBar
+                brandOptions={PHONE_BRAND_FILTERS}
+                sortOptions={SORT_OPTIONS}
+                activeBrand={activeBrand}
+                onBrandChange={(brand) => {
+                  setActiveBrand(brand);
+                  setCustomSubcategory(null);
+                }}
+                minPriceInput={minPriceInput}
+                maxPriceInput={maxPriceInput}
+                onMinPriceChange={setMinPriceInput}
+                onMaxPriceChange={setMaxPriceInput}
+                inStockOnly={inStockOnly}
+                onInStockChange={setInStockOnly}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                hasActiveFilters={hasActiveFilters}
+                activeFilterCount={activeSmartFilterCount}
+                onResetFilters={handleResetFilters}
+              />
+
+              {customSubcategory && (
+                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600">
+                  <span>زیرمجموعه انتخاب‌شده:</span>
+                  <span className="font-semibold text-blue-700 inline-flex items-center gap-1.5 bg-blue-50 px-2.5 py-1 rounded-md">
+                    {customSubcategory}
+                    <button
+                      type="button"
+                      onClick={() => setCustomSubcategory(null)}
+                      aria-label="حذف فیلتر زیرمجموعه"
+                      className="hover:text-blue-900 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                </div>
+              )}
+
+              {filteredProducts.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200/80 py-16 px-6 text-center flex flex-col items-center gap-3 mt-4">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                    <SearchX className="w-6 h-6" strokeWidth={1.6} />
+                  </div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    محصولی با این فیلترها پیدا نشد
+                  </h2>
+                  <p className="text-sm text-slate-500 max-w-sm">
+                    محدوده قیمت، مدل گوشی یا عبارت جستجو را تغییر دهید یا همه فیلترها را پاک کنید.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="mt-2 h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors cursor-pointer"
+                  >
+                    پاک کردن فیلترها
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6 pt-3">
+                  {filteredProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      selectedColor={getActiveColor(product)}
+                      onSelectColor={(color) =>
+                        setSelectedColors((prev) => ({
+                          ...prev,
+                          [product.id]: color,
+                        }))
+                      }
+                      onOpenQuickView={(target) =>
+                        navigate({ name: 'product', productId: target.id })
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </main>
 
       <Footer
@@ -836,20 +1141,10 @@ export default function App() {
         enabledPaymentIds={enabledPaymentIds}
         footerSettings={footerSettings}
         onSelectCategory={handleSelectCategory}
-        onOpenOrders={() => setIsOrdersOpen(true)}
-        onOpenGuide={(guideId) => setActiveGuideId(guideId)}
-      />
-
-      <InfoModal
-        guideId={activeGuideId}
-        onClose={() => setActiveGuideId(null)}
-      />
-
-      <QuickViewModal
-        product={quickViewProduct}
-        initialColor={quickViewProduct ? getActiveColor(quickViewProduct) : null}
-        onClose={() => setQuickViewProduct(null)}
-        onAddToCart={handleAddToCart}
+        onOpenOrders={() => navigate({ name: 'orders' })}
+        onOpenGuide={(guideId: GuideModalId) =>
+          navigate({ name: 'guide', guideId })
+        }
       />
 
       <CartDrawer
@@ -859,87 +1154,12 @@ export default function App() {
         products={products}
         enabledPaymentIds={enabledPaymentIds}
         cardToCardInfo={cardToCardInfo}
+        currentUser={currentUser}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}
         onSubmitOrder={handleSubmitOrder}
-        onOpenOrders={() => setIsOrdersOpen(true)}
-      />
-
-      <OrdersModal
-        isOpen={isOrdersOpen}
-        onClose={() => setIsOrdersOpen(false)}
-        orders={orders}
-      />
-
-      <AdminPanel
-        isOpen={isAdminOpen}
-        onClose={() => setIsAdminOpen(false)}
-        products={products}
-        categories={categories}
-        orders={orders}
-        adminPassword={adminPassword}
-        onChangePassword={(nextPass) => {
-          setAdminPassword(nextPass);
-          setToastMessage('رمز عبور پنل مدیریت به‌روزرسانی شد.');
-        }}
-        onSaveProduct={handleSaveProduct}
-        onDeleteProduct={handleDeleteProduct}
-        onUpdateOrderStatus={handleUpdateOrderStatus}
-        onResetDemoProducts={handleResetDemoProducts}
-        onAddSubcategory={handleAddSubcategory}
-        onRemoveSubcategory={handleRemoveSubcategory}
-        onResetMenu={handleResetMenu}
-        enabledPaymentIds={enabledPaymentIds}
-        onTogglePaymentMethod={(id) => {
-          const target = PAYMENT_METHODS.find((m) => m.id === id);
-          const wasEnabled = enabledPaymentIds.includes(id);
-          if (wasEnabled && enabledPaymentIds.length <= 1) {
-            setToastMessage('حداقل یک روش پرداخت باید فعال بماند.');
-            return;
-          }
-          setEnabledPaymentIds((prev) => {
-            if (prev.includes(id)) {
-              if (prev.length <= 1) return prev;
-              return prev.filter((item) => item !== id);
-            }
-            return [...prev, id];
-          });
-          if (target) {
-            setToastMessage(
-              wasEnabled
-                ? `«${target.title}» غیرفعال شد.`
-                : `«${target.title}» فعال شد.`
-            );
-          }
-        }}
-        cardToCardInfo={cardToCardInfo}
-        onUpdateCardToCardInfo={(next) => {
-          setCardToCardInfo(next);
-          setToastMessage('اطلاعات حساب کارت‌به‌کارت به‌روزرسانی شد.');
-        }}
-        gatewayConfigs={gatewayConfigs}
-        onUpdateGatewayConfig={(id, nextConfig) => {
-          setGatewayConfigs((prev) => ({
-            ...prev,
-            [id]: nextConfig,
-          }));
-          const target = PAYMENT_METHODS.find((m) => m.id === id);
-          setToastMessage(
-            target
-              ? `تنظیمات «${target.title}» ذخیره شد.`
-              : 'تنظیمات درگاه ذخیره شد.'
-          );
-        }}
-        footerSettings={footerSettings}
-        onUpdateFooterSettings={(next) => {
-          setFooterSettings(next);
-          setToastMessage('تنظیمات فوتر و اطلاعات تماس ذخیره شد.');
-        }}
-        onResetFooterSettings={() => {
-          setFooterSettings(DEFAULT_FOOTER_SETTINGS);
-          setToastMessage('تنظیمات فوتر به حالت پیش‌فرض بازگردانده شد.');
-        }}
+        onOpenOrders={() => navigate({ name: 'orders' })}
       />
 
       {/* Feedback Toast */}
