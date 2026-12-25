@@ -1,0 +1,6 @@
+{
+  "name": "کیس لاین",
+  "description": "فروشگاه آنلاین مینیمال لوازم جانبی موبایل و لوازم برقی کوچک شامل قاب گوشی، گلس، هندزفری، فلش، شارژر و کابل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1297 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  CreditCard,
+  Eye,
+  EyeOff,
+  FolderTree,
+  LayoutTemplate,
+  Lock,
+  Package,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatOrderDateFa } from '../../data/discounts';
+import { PAYMENT_METHODS } from '../../data/paymentMethods';
+import type {
+  CardToCardSettings,
+  CategoryDefinition,
+  CategoryId,
+  FooterSettings,
+  GatewayConfig,
+  GatewayConfigsMap,
+  Order,
+  OrderStatus,
+  PaymentMethodId,
+  Product,
+} from '../../types/store';
+import {
+  formatPriceToman,
+  toEnglishDigits,
+  toPersianDigits,
+} from '../../utils/format';
+import { ProductVisual } from '../ProductVisual';
+import { AdminFooterManager } from './AdminFooterManager';
+import { AdminGatewaysManager } from './AdminGatewaysManager';
+import { AdminMenuManager } from './AdminMenuManager';
+import { AdminProductForm } from './AdminProductForm';
+
+type AdminTab =
+  | 'dashboard'
+  | 'products'
+  | 'menu'
+  | 'orders'
+  | 'gateways'
+  | 'footer'
+  | 'settings';
+
+const ORDER_STATUS_OPTIONS: OrderStatus[] = [
+  'در حال بررسی',
+  'در حال آماده‌سازی',
+  'ارسال شده',
+  'تحویل داده شده',
+];
+
+interface AdminPanelProps {
+  isOpen: boolean;
+  onClose: () => void;
+  products: Product[];
+  categories: CategoryDefinition[];
+  orders: Order[];
+  adminPassword: string;
+  onChangePassword: (newPassword: string) => void;
+  onSaveProduct: (product: Product) => void;
+  onDeleteProduct: (productId: string) => void;
+  onUpdateOrderStatus: (orderId: string, nextStatus: OrderStatus) => void;
+  onResetDemoProducts: () => void;
+  onAddSubcategory: (categoryId: CategoryId, name: string) => void;
+  onRemoveSubcategory: (categoryId: CategoryId, name: string) => void;
+  onResetMenu: () => void;
+  enabledPaymentIds: PaymentMethodId[];
+  onTogglePaymentMethod: (id: PaymentMethodId) => void;
+  cardToCardInfo: CardToCardSettings;
+  onUpdateCardToCardInfo: (next: CardToCardSettings) => void;
+  gatewayConfigs: GatewayConfigsMap;
+  onUpdateGatewayConfig: (id: PaymentMethodId, next: GatewayConfig) => void;
+  footerSettings: FooterSettings;
+  onUpdateFooterSettings: (next: FooterSettings) => void;
+  onResetFooterSettings: () => void;
+}
+
+export function AdminPanel({
+  isOpen,
+  onClose,
+  products,
+  categories,
+  orders,
+  adminPassword,
+  onChangePassword,
+  onSaveProduct,
+  onDeleteProduct,
+  onUpdateOrderStatus,
+  onResetDemoProducts,
+  onAddSubcategory,
+  onRemoveSubcategory,
+  onResetMenu,
+  enabledPaymentIds,
+  onTogglePaymentMethod,
+  cardToCardInfo,
+  onUpdateCardToCardInfo,
+  gatewayConfigs,
+  onUpdateGatewayConfig,
+  footerSettings,
+  onUpdateFooterSettings,
+  onResetFooterSettings,
+}: AdminPanelProps) {
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+
+  // Products state
+  const [productSearch, setProductSearch] = useState('');
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Orders state
+  const [orderStatusFilter, setOrderStatusFilter] = useState<
+    OrderStatus | 'all'
+  >('all');
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  // Settings state
+  const [currentPassInput, setCurrentPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [confirmNewPassInput, setConfirmNewPassInput] = useState('');
+  const [settingsFeedback, setSettingsFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [confirmResetProducts, setConfirmResetProducts] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  const totalSales = useMemo(
+    () => orders.reduce((sum, order) => sum + order.totalAmount, 0),
+    [orders]
+  );
+
+  const activeProductsCount = useMemo(
+    () => products.filter((p) => p.stock > 0).length,
+    [products]
+  );
+
+  const lowStockProducts = useMemo(
+    () => products.filter((p) => p.stock <= 4).sort((a, b) => a.stock - b.stock),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.categoryLabel.toLowerCase().includes(q)
+    );
+  }, [products, productSearch]);
+
+  const filteredOrders = useMemo(() => {
+    if (orderStatusFilter === 'all') return orders;
+    return orders.filter((order) => order.status === orderStatusFilter);
+  }, [orders, orderStatusFilter]);
+
+  if (!isOpen) {
+    return null;
+  }
+
+  const handleLoginSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const normalizedInput = toEnglishDigits(passwordInput).trim();
+    const normalizedSaved = toEnglishDigits(adminPassword).trim();
+    if (normalizedInput === normalizedSaved) {
+      setIsUnlocked(true);
+      setLoginError(null);
+      setPasswordInput('');
+    } else {
+      setLoginError('رمز عبور اشتباه است. لطفاً دوباره تلاش کنید.');
+    }
+  };
+
+  const handleLockPanel = () => {
+    setIsUnlocked(false);
+    setPasswordInput('');
+    setLoginError(null);
+    setEditingProduct(null);
+    setIsCreatingProduct(false);
+    setConfirmDeleteId(null);
+  };
+
+  const handlePasswordChangeSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanCurrent = toEnglishDigits(currentPassInput).trim();
+    const cleanNew = toEnglishDigits(newPassInput).trim();
+    const cleanConfirm = toEnglishDigits(confirmNewPassInput).trim();
+
+    if (cleanCurrent !== toEnglishDigits(adminPassword).trim()) {
+      setSettingsFeedback({
+        type: 'error',
+        text: 'رمز عبور فعلی نادرست است.',
+      });
+      return;
+    }
+    if (cleanNew.length < 4) {
+      setSettingsFeedback({
+        type: 'error',
+        text: 'رمز عبور جدید باید حداقل ۴ کاراکتر باشد.',
+      });
+      return;
+    }
+    if (cleanNew !== cleanConfirm) {
+      setSettingsFeedback({
+        type: 'error',
+        text: 'تکرار رمز عبور جدید با آن مطابقت ندارد.',
+      });
+      return;
+    }
+
+    onChangePassword(cleanNew);
+    setCurrentPassInput('');
+    setNewPassInput('');
+    setConfirmNewPassInput('');
+    setSettingsFeedback({
+      type: 'success',
+      text: 'رمز عبور پنل مدیریت با موفقیت تغییر کرد.',
+    });
+  };
+
+  // Lock Screen View
+  if (!isUnlocked) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[3px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-lock-title"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="animate-modal-in w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        >
+          <div className="px-5 h-14 border-b border-slate-100 flex items-center justify-between">
+            <span className="text-sm font-bold text-slate-900">
+              کیس <span className="text-blue-600">لاین</span>
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="بستن صفحه ورود مدیریت"
+              className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="p-6 space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Lock className="w-5 h-5" strokeWidth={1.9} />
+              </div>
+              <h2
+                id="admin-lock-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                ورود به پنل مدیریت
+              </h2>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                این بخش برای مدیریت محصولات و سفارش‌ها قفل است. رمز عبور را وارد کنید.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="admin-password-input"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                رمز عبور
+              </label>
+              <div className="relative">
+                <input
+                  id="admin-password-input"
+                  type={showPassword ? 'text' : 'password'}
+                  dir="ltr"
+                  autoFocus
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (loginError) setLoginError(null);
+                  }}
+                  placeholder="••••"
+                  className={`w-full h-11 pr-3 pl-10 rounded-lg border text-sm text-center tracking-widest text-slate-900 focus:outline-none transition-colors ${
+                    loginError
+                      ? 'border-rose-400 bg-rose-50/40'
+                      : 'border-slate-200 bg-slate-50 focus:border-blue-600 focus:bg-white'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+              {loginError && (
+                <p className="text-xs text-rose-600">{loginError}</p>
+              )}
+              <p className="text-[11px] text-slate-400 pt-0.5 text-center">
+                رمز پیش‌فرض: <span className="font-semibold tabular-nums">1234</span>{' '}
+                (قابل تغییر در تنظیمات پنل)
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              ورود به داشبورد
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: { id: AdminTab; label: string; Icon: typeof BarChart3 }[] = [
+    { id: 'dashboard', label: 'داشبورد آمار', Icon: BarChart3 },
+    { id: 'products', label: 'مدیریت محصولات', Icon: Package },
+    { id: 'menu', label: 'منو و زیرمجموعه‌ها', Icon: FolderTree },
+    { id: 'orders', label: 'مدیریت سفارش‌ها', Icon: ClipboardList },
+    { id: 'gateways', label: 'مدیریت درگاه‌ها', Icon: CreditCard },
+    { id: 'footer', label: 'فوتر و تماس', Icon: LayoutTemplate },
+    { id: 'settings', label: 'تنظیمات پنل', Icon: Settings },
+  ];
+
+  const isFormOpen = isCreatingProduct || editingProduct !== null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-100 flex flex-col"
+      role="dialog"
+      aria-modal="true"
+      aria-label="پنل مدیریت کیس لاین"
+    >
+      {/* Top Admin Header */}
+      <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-lg font-bold text-slate-900 whitespace-nowrap">
+            کیس <span className="text-blue-600">لاین</span>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            /
+          </span>
+          <span className="text-sm font-medium text-slate-600 truncate">
+            پنل مدیریت
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleLockPanel}
+            className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">قفل پنل</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+            <span>بازگشت به فروشگاه</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        {/* Sidebar (Desktop) / Top Tabs (Mobile) */}
+        <aside className="bg-white border-b lg:border-b-0 lg:border-l border-slate-200 lg:w-60 shrink-0">
+          <nav
+            aria-label="منوی پنل مدیریت"
+            className="flex lg:flex-col gap-1 p-2 sm:p-3 overflow-x-auto"
+          >
+            {navItems.map(({ id, label, Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(id);
+                    setIsCreatingProduct(false);
+                    setEditingProduct(null);
+                    setConfirmDeleteId(null);
+                  }}
+                  className={`h-10 px-3.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" strokeWidth={1.85} />
+                  <span>{label}</span>
+                  {id === 'orders' && orders.length > 0 && (
+                    <span className="mr-auto text-xs tabular-nums text-slate-400">
+                      {toPersianDigits(orders.length)}
+                    </span>
+                  )}
+                  {id === 'gateways' && (
+                    <span className="mr-auto text-[11px] tabular-nums text-slate-400">
+                      {toPersianDigits(enabledPaymentIds.length)}/
+                      {toPersianDigits(PAYMENT_METHODS.length)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        {/* Main Workspace Canvas */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* TAB 1: DASHBOARD */}
+            {activeTab === 'dashboard' && (
+              <>
+                <div className="space-y-1">
+                  <h2 className="text-xl font-bold text-slate-900">
+                    خلاصه وضعیت فروشگاه
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    آمار فروش، سفارش‌های ثبت‌شده و هشدار موجودی انبار به‌صورت لحظه‌ای.
+                  </p>
+                </div>
+
+                {/* 4 KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
+                    <p className="text-xs font-medium text-slate-500">
+                      مجموع فروش
+                    </p>
+                    <p className="text-2xl font-bold text-blue-900 tabular-nums">
+                      {formatPriceToman(totalSales)}
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
+                    <p className="text-xs font-medium text-slate-500">
+                      تعداد کل سفارش‌ها
+                    </p>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      {toPersianDigits(orders.length)}
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
+                    <p className="text-xs font-medium text-slate-500">
+                      محصولات فعال (موجود)
+                    </p>
+                    <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                      {toPersianDigits(activeProductsCount)} از{' '}
+                      {toPersianDigits(products.length)}
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
+                    <p className="text-xs font-medium text-slate-500">
+                      هشدار موجودی کم
+                    </p>
+                    <p
+                      className={`text-2xl font-bold tabular-nums ${
+                        lowStockProducts.length > 0
+                          ? 'text-amber-700'
+                          : 'text-emerald-700'
+                      }`}
+                    >
+                      {toPersianDigits(lowStockProducts.length)} کالا
+                    </p>
+                  </div>
+                </div>
+
+                {/* Low Stock Alerts */}
+                <section className="bg-white rounded-xl border border-slate-200/90 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <h3 className="text-sm font-bold text-slate-900">
+                        کالاهای نیازمند شارژ مجدد (موجودی ۴ عدد یا کمتر)
+                      </h3>
+                    </div>
+                  </div>
+                  {lowStockProducts.length === 0 ? (
+                    <p className="p-5 text-sm text-slate-500">
+                      تمام محصولات موجودی مناسبی دارند.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100">
+                      {lowStockProducts.map((product) => (
+                        <li
+                          key={product.id}
+                          className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-lg bg-[#E7EDF3] overflow-hidden shrink-0 border border-slate-200/70">
+                              <ProductVisual product={product} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {product.name}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {product.categoryLabel} ·{' '}
+                                <span
+                                  className={
+                                    product.stock === 0
+                                      ? 'text-rose-600 font-semibold'
+                                      : 'text-amber-700 font-semibold'
+                                  }
+                                >
+                                  {product.stock === 0
+                                    ? 'ناموجود'
+                                    : `${toPersianDigits(product.stock)} عدد باقی‌مانده`}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('products');
+                              setEditingProduct(product);
+                              setIsCreatingProduct(false);
+                            }}
+                            className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:text-blue-700 text-xs font-medium text-slate-700 whitespace-nowrap cursor-pointer"
+                          >
+                            ویرایش موجودی
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                {/* Recent Orders Preview */}
+                <section className="bg-white rounded-xl border border-slate-200/90 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      آخرین سفارش‌ها
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orders')}
+                      className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
+                    >
+                      مشاهده همه
+                    </button>
+                  </div>
+                  {orders.length === 0 ? (
+                    <p className="p-5 text-sm text-slate-500">
+                      هنوز هیچ سفارشی از سوی مشتریان ثبت نشده است.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100">
+                      {orders.slice(0, 4).map((order) => (
+                        <li
+                          key={order.id}
+                          className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              dir="ltr"
+                              className="font-bold text-blue-950 tabular-nums"
+                            >
+                              {order.trackingCode}
+                            </span>
+                            <span className="text-slate-600">
+                              {order.customer.fullName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-4 text-xs sm:text-sm">
+                            <span className="text-slate-500">
+                              {order.status}
+                            </span>
+                            <span className="font-bold text-slate-900 tabular-nums">
+                              {formatPriceToman(order.totalAmount)}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+
+            {/* TAB 2: PRODUCTS */}
+            {activeTab === 'products' && (
+              <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-6">
+                {isFormOpen ? (
+                  <AdminProductForm
+                    initialProduct={editingProduct}
+                    categories={categories}
+                    onSave={(product) => {
+                      onSaveProduct(product);
+                      setEditingProduct(null);
+                      setIsCreatingProduct(false);
+                    }}
+                    onCancel={() => {
+                      setEditingProduct(null);
+                      setIsCreatingProduct(false);
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="relative flex-1 max-w-sm">
+                        <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={productSearch}
+                          onChange={(e) => setProductSearch(e.target.value)}
+                          placeholder="جستجو در محصولات..."
+                          className="w-full h-10 pr-9 pl-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProduct(null);
+                          setIsCreatingProduct(true);
+                        }}
+                        className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>افزودن محصول جدید</span>
+                      </button>
+                    </div>
+
+                    {filteredProducts.length === 0 ? (
+                      <p className="py-12 text-center text-sm text-slate-500">
+                        محصولی مطابق جستجوی شما یافت نشد.
+                      </p>
+                    ) : (
+                      <>
+                        {/* Desktop Table */}
+                        <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-xl">
+                          <table className="w-full text-right text-sm">
+                            <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                              <tr>
+                                <th className="py-3 px-4 font-semibold">محصول</th>
+                                <th className="py-3 px-3 font-semibold">
+                                  دسته‌بندی
+                                </th>
+                                <th className="py-3 px-3 font-semibold">قیمت</th>
+                                <th className="py-3 px-3 font-semibold">
+                                  موجودی
+                                </th>
+                                <th className="py-3 px-3 font-semibold">
+                                  رنگ‌ها
+                                </th>
+                                <th className="py-3 px-4 font-semibold text-left">
+                                  عملیات
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {filteredProducts.map((product) => (
+                                <tr
+                                  key={product.id}
+                                  className="hover:bg-slate-50/70 transition-colors"
+                                >
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-12 h-9 rounded-md bg-[#E7EDF3] overflow-hidden shrink-0 border border-slate-200/70">
+                                        <ProductVisual product={product} />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 line-clamp-1">
+                                          {product.name}
+                                        </p>
+                                        <p className="text-xs text-slate-400 line-clamp-1">
+                                          {product.compatibleModels.join('، ')}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                                    {product.categoryLabel}
+                                  </td>
+                                  <td className="py-3 px-3 font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                                    {formatPriceToman(product.price)}
+                                  </td>
+                                  <td className="py-3 px-3 tabular-nums whitespace-nowrap">
+                                    <span
+                                      className={
+                                        product.stock === 0
+                                          ? 'text-rose-600 font-semibold'
+                                          : product.stock <= 4
+                                          ? 'text-amber-700 font-semibold'
+                                          : 'text-slate-700'
+                                      }
+                                    >
+                                      {product.stock === 0
+                                        ? 'ناموجود'
+                                        : `${toPersianDigits(product.stock)} عدد`}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-3">
+                                    <div className="flex items-center gap-1">
+                                      {product.colors.slice(0, 4).map((c) => (
+                                        <span
+                                          key={c.name}
+                                          title={c.name}
+                                          className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                                          style={{ backgroundColor: c.hex }}
+                                        />
+                                      ))}
+                                      {product.colors.length > 4 && (
+                                        <span className="text-[11px] text-slate-400 tabular-nums">
+                                          +{toPersianDigits(product.colors.length - 4)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    {confirmDeleteId === product.id ? (
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            onDeleteProduct(product.id);
+                                            setConfirmDeleteId(null);
+                                          }}
+                                          className="h-7 px-2.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium cursor-pointer"
+                                        >
+                                          تایید حذف
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setConfirmDeleteId(null)
+                                          }
+                                          className="h-7 px-2 rounded-md border border-slate-200 bg-white text-slate-600 text-xs cursor-pointer"
+                                        >
+                                          لغو
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setEditingProduct(product)
+                                          }
+                                          aria-label={`ویرایش ${product.name}`}
+                                          className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:text-blue-700 text-slate-600 flex items-center justify-center cursor-pointer"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setConfirmDeleteId(product.id)
+                                          }
+                                          aria-label={`حذف ${product.name}`}
+                                          className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:border-rose-400 hover:text-rose-600 text-slate-600 flex items-center justify-center cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile Product Cards */}
+                        <div className="md:hidden space-y-3">
+                          {filteredProducts.map((product) => (
+                            <div
+                              key={product.id}
+                              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-3"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="w-16 h-12 rounded-lg bg-[#E7EDF3] overflow-hidden shrink-0 border border-slate-200/70">
+                                  <ProductVisual product={product} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-semibold text-slate-900 truncate">
+                                    {product.name}
+                                  </p>
+                                  <p className="text-xs text-slate-500">
+                                    {product.categoryLabel} ·{' '}
+                                    <span className="tabular-nums">
+                                      {product.stock === 0
+                                        ? 'ناموجود'
+                                        : `${toPersianDigits(product.stock)} عدد`}
+                                    </span>
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+                                <span className="text-sm font-bold text-blue-950 tabular-nums">
+                                  {formatPriceToman(product.price)}
+                                </span>
+                                {confirmDeleteId === product.id ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onDeleteProduct(product.id);
+                                        setConfirmDeleteId(null);
+                                      }}
+                                      className="h-8 px-3 rounded-lg bg-rose-600 text-white text-xs font-medium cursor-pointer"
+                                    >
+                                      حذف
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs cursor-pointer"
+                                    >
+                                      لغو
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingProduct(product)}
+                                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                      <span>ویرایش</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmDeleteId(product.id)
+                                      }
+                                      aria-label={`حذف ${product.name}`}
+                                      className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-rose-600 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB: MENU & SUBCATEGORIES */}
+            {activeTab === 'menu' && (
+              <AdminMenuManager
+                categories={categories}
+                onAddSubcategory={onAddSubcategory}
+                onRemoveSubcategory={onRemoveSubcategory}
+                onResetMenu={onResetMenu}
+              />
+            )}
+
+            {/* TAB 3: ORDERS */}
+            {activeTab === 'orders' && (
+              <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      مدیریت سفارش‌های مشتریان
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      تغییر وضعیت هر سفارش بلافاصله در بخش «سفارش‌های من» کاربر به‌روز می‌شود.
+                    </p>
+                  </div>
+                  <select
+                    value={orderStatusFilter}
+                    onChange={(e) =>
+                      setOrderStatusFilter(
+                        e.target.value as OrderStatus | 'all'
+                      )
+                    }
+                    aria-label="فیلتر وضعیت سفارش"
+                    className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">همه وضعیت‌ها</option>
+                    {ORDER_STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {filteredOrders.length === 0 ? (
+                  <p className="py-12 text-center text-sm text-slate-500">
+                    سفارشی با این وضعیت وجود ندارد.
+                  </p>
+                ) : (
+                  <ul className="space-y-3">
+                    {filteredOrders.map((order) => {
+                      const isExpanded = expandedOrderId === order.id;
+                      return (
+                        <li
+                          key={order.id}
+                          className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                        >
+                          <div className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-sm">
+                                <span
+                                  dir="ltr"
+                                  className="font-bold text-blue-950 tabular-nums"
+                                >
+                                  {order.trackingCode}
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span className="font-semibold text-slate-900">
+                                  {order.customer.fullName}
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span
+                                  dir="ltr"
+                                  className="text-xs text-slate-500 tabular-nums"
+                                >
+                                  {toPersianDigits(order.customer.mobile)}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-500">
+                                {formatOrderDateFa(order.createdAt)} ·{' '}
+                                <span className="font-semibold text-slate-900 tabular-nums">
+                                  {formatPriceToman(order.totalAmount)}
+                                </span>
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <select
+                                value={order.status}
+                                onChange={(e) =>
+                                  onUpdateOrderStatus(
+                                    order.id,
+                                    e.target.value as OrderStatus
+                                  )
+                                }
+                                aria-label={`وضعیت سفارش ${order.trackingCode}`}
+                                className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50/60 text-xs sm:text-sm font-semibold text-blue-900 focus:border-blue-600 focus:outline-none cursor-pointer"
+                              >
+                                {ORDER_STATUS_OPTIONS.map((status) => (
+                                  <option key={status} value={status}>
+                                    {status}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOrderId(isExpanded ? null : order.id)
+                                }
+                                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>
+                                  {isExpanded ? 'بستن جزئیات' : 'جزئیات'}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="px-4 py-3.5 bg-slate-50 border-t border-slate-200/80 space-y-3 text-xs sm:text-sm">
+                              <div className="space-y-1.5">
+                                <p className="text-xs font-semibold text-slate-500">
+                                  اقلام سفارش
+                                </p>
+                                <ul className="divide-y divide-slate-200/60">
+                                  {order.items.map((item) => (
+                                    <li
+                                      key={`${item.productId}-${item.colorName}-${item.selectedModel}`}
+                                      className="py-1.5 flex items-center justify-between gap-3"
+                                    >
+                                      <div>
+                                        <span className="font-medium text-slate-900">
+                                          {item.productName}
+                                        </span>{' '}
+                                        <span className="text-slate-500">
+                                          × {toPersianDigits(item.quantity)} (
+                                          {item.colorName} · {item.selectedModel}
+                                          )
+                                        </span>
+                                      </div>
+                                      <span className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                                        {formatPriceToman(
+                                          item.unitPrice * item.quantity
+                                        )}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              {order.discountCode && order.discountAmount > 0 && (
+                                <p className="text-xs text-emerald-700">
+                                  کد تخفیف اعمال‌شده: {order.discountCode} (−{' '}
+                                  {formatPriceToman(order.discountAmount)})
+                                </p>
+                              )}
+
+                              {order.payment && (
+                                <div className="text-xs text-slate-600 space-y-1.5">
+                                  <p>
+                                    <span className="font-semibold text-slate-700">
+                                      درگاه / روش پرداخت:
+                                    </span>{' '}
+                                    {order.payment.methodTitle}
+                                    {order.payment.installmentCount > 1
+                                      ? ` (${toPersianDigits(
+                                          order.payment.installmentCount
+                                        )} قسط)`
+                                      : ''}{' '}
+                                    ·{' '}
+                                    <span className="text-blue-700 font-medium">
+                                      {order.payment.status}
+                                    </span>
+                                  </p>
+                                  {order.payment.receiptRef && (
+                                    <p>
+                                      <span className="font-semibold text-slate-700">
+                                        شماره پیگیری کارت‌به‌کارت:
+                                      </span>{' '}
+                                      <span
+                                        dir="ltr"
+                                        className="tabular-nums font-semibold text-slate-900"
+                                      >
+                                        {order.payment.receiptRef}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {order.payment.receiptImageUrl && (
+                                    <img
+                                      src={order.payment.receiptImageUrl}
+                                      alt="تصویر فیش واریزی مشتری"
+                                      className="w-28 h-28 rounded-lg object-cover border border-slate-200"
+                                    />
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="pt-2 border-t border-slate-200/70 text-xs text-slate-600">
+                                <span className="font-semibold text-slate-700">
+                                  آدرس ارسال:
+                                </span>{' '}
+                                {order.customer.address} — کد پستی:{' '}
+                                <span className="tabular-nums">
+                                  {toPersianDigits(order.customer.postalCode)}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* TAB: PAYMENT GATEWAYS */}
+            {activeTab === 'gateways' && (
+              <AdminGatewaysManager
+                enabledPaymentIds={enabledPaymentIds}
+                onTogglePaymentMethod={onTogglePaymentMethod}
+                cardToCardInfo={cardToCardInfo}
+                onUpdateCardToCardInfo={onUpdateCardToCardInfo}
+                gatewayConfigs={gatewayConfigs}
+                onUpdateGatewayConfig={onUpdateGatewayConfig}
+              />
+            )}
+
+            {/* TAB: FOOTER & CONTACT */}
+            {activeTab === 'footer' && (
+              <AdminFooterManager
+                footerSettings={footerSettings}
+                onUpdateFooterSettings={onUpdateFooterSettings}
+                onResetFooterSettings={onResetFooterSettings}
+              />
+            )}
+
+            {/* TAB 4: SETTINGS */}
+            {activeTab === 'settings' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <form
+                  onSubmit={handlePasswordChangeSubmit}
+                  className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-4"
+                >
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-slate-900">
+                      تغییر رمز عبور پنل مدیریت
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      رمز عبور جدید در حافظه مرورگر ذخیره می‌شود و از ورود بعدی اعمال می‌گردد.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="set-current-pass"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      رمز عبور فعلی
+                    </label>
+                    <input
+                      id="set-current-pass"
+                      type="password"
+                      dir="ltr"
+                      value={currentPassInput}
+                      onChange={(e) => setCurrentPassInput(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="set-new-pass"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      رمز عبور جدید (حداقل ۴ کاراکتر)
+                    </label>
+                    <input
+                      id="set-new-pass"
+                      type="password"
+                      dir="ltr"
+                      value={newPassInput}
+                      onChange={(e) => setNewPassInput(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="set-confirm-pass"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      تکرار رمز عبور جدید
+                    </label>
+                    <input
+                      id="set-confirm-pass"
+                      type="password"
+                      dir="ltr"
+                      value={confirmNewPassInput}
+                      onChange={(e) => setConfirmNewPassInput(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  {settingsFeedback && (
+                    <p
+                      className={`text-xs font-medium ${
+                        settingsFeedback.type === 'success'
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {settingsFeedback.text}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    ذخیره رمز عبور جدید
+                  </button>
+                </form>
+
+                <div className="space-y-6">
+                  {/* Shortcut to dedicated Gateways tab */}
+                  <div className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-3.5 h-fit">
+                    <div className="space-y-1">
+                      <h2 className="text-base font-bold text-slate-900">
+                        مدیریت درگاه‌های پرداخت
+                      </h2>
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        فعال و غیرفعال کردن درگاه‌های نقدی، اقساطی (اسنپ‌پی، ترب‌پی، دیجی‌پی)، کارت‌به‌کارت، پرداخت در محل و ثبت کد پذیرنده به بخش اختصاصی «مدیریت درگاه‌ها» منتقل شده است.
+                      </p>
+                    </div>
+                    <p className="text-xs font-medium text-blue-900 tabular-nums">
+                      وضعیت فعلی: {toPersianDigits(enabledPaymentIds.length)} از{' '}
+                      {toPersianDigits(PAYMENT_METHODS.length)} روش فعال
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('gateways')}
+                      className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>ورود به مدیریت درگاه‌ها</span>
+                    </button>
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-4 h-fit">
+                    <div className="space-y-1">
+                      <h2 className="text-base font-bold text-slate-900">
+                        بازگردانی محصولات پیش‌فرض
+                      </h2>
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        در صورت نیاز می‌توانید فهرست محصولات را به ۸ محصول نمونه اولیه «کیس لاین» بازگردانید. سفارش‌های ثبت‌شده حذف نمی‌شوند.
+                      </p>
+                    </div>
+
+                    {confirmResetProducts ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetDemoProducts();
+                            setConfirmResetProducts(false);
+                          }}
+                          className="h-10 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          تایید بازگردانی
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetProducts(false)}
+                          className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium cursor-pointer"
+                        >
+                          انصراف
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetProducts(true)}
+                        className="h-10 px-4 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-medium inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>بازگردانی به محصولات نمونه اولیه</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
