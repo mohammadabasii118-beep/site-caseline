@@ -582,6 +582,19 @@ export const adminApi = {
     return apiRequest('/api/admin/telegram/restart', { method: 'POST' }, 'admin');
   },
 
+  testTelegramOrderNotify(payload?: {
+    botToken?: string;
+    adminChatId?: string;
+    proxyUrl?: string;
+    useDirectConnection?: boolean;
+  }): Promise<{ ok: boolean; message: string; logs: TelegramActivityLog[] }> {
+    return apiRequest(
+      '/api/admin/telegram/test-order-notify',
+      { method: 'POST', body: JSON.stringify(payload || {}) },
+      'admin'
+    );
+  },
+
   clearTelegramLogs(): Promise<{ logs: TelegramActivityLog[] }> {
     return apiRequest('/api/admin/telegram/logs', { method: 'DELETE' }, 'admin');
   },

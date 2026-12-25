@@ -9,6 +9,7 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import type {
   CategoryId,
+  Order,
   ParsedProxyInfo,
   Product,
   ProductColor,
@@ -2354,4 +2355,249 @@ export async function restartTelegramBot(): Promise<void> {
   };
 
   void pollLoop(0);
+}
+
+// ==========================================
+// Instant Admin Order Notifications
+// ==========================================
+
+const ADMIN_CHAT_ID_REGEX = /^(?:-?\d{5,20}|@[A-Za-z0-9_]{4,64})$/;
+
+function formatToman(amount: number): string {
+  return `${Math.round(amount).toLocaleString('fa-IR')} تومان`;
+}
+
+function formatIranDateTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('fa-IR', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function buildOrderNotificationMessage(order: Order): string {
+  const lines: string[] = [
+    '🛍 سفارش جدید در کیس لاین',
+    '──────────────────',
+    `🔖 کد پیگیری: ${order.trackingCode}`,
+    `🕒 زمان ثبت: ${formatIranDateTime(order.createdAt)}`,
+    `💰 مبلغ کل: ${formatToman(order.totalAmount)}`,
+  ];
+
+  if (order.payment) {
+    lines.push(`💳 روش پرداخت: ${order.payment.methodTitle}`);
+    lines.push(`📌 وضعیت پرداخت: ${order.payment.status}`);
+    if (order.payment.receiptRef) {
+      lines.push(`🧾 شماره پیگیری رسید: ${order.payment.receiptRef}`);
+    }
+    if (order.payment.receiptImageUrl) {
+      lines.push('📎 تصویر رسید کارت‌به‌کارت پیوست شده (در پنل مدیریت ببینید).');
+    }
+  }
+
+  if (order.shipping) {
+    const costLabel = order.shipping.isFree
+      ? 'رایگان'
+      : formatToman(order.shipping.cost);
+    lines.push(`🚚 روش ارسال: ${order.shipping.methodTitle} (${costLabel})`);
+  }
+
+  if (order.discountCode && order.discountAmount > 0) {
+    lines.push(
+      `🎁 کد تخفیف: ${order.discountCode} (${formatToman(order.discountAmount)})`
+    );
+  }
+
+  lines.push('──────────────────');
+  lines.push(`👤 خریدار: ${order.customer.fullName}`);
+  lines.push(`📱 موبایل: ${order.customer.mobile}`);
+  lines.push(`📍 آدرس: ${order.customer.address}`);
+  if (order.customer.postalCode) {
+    lines.push(`📮 کد پستی: ${order.customer.postalCode}`);
+  }
+
+  lines.push('──────────────────');
+  lines.push('📦 اقلام سفارش:');
+  for (const item of order.items) {
+    const variantParts = [item.selectedModel, item.colorName].filter(Boolean);
+    const variantText = variantParts.length > 0 ? ` (${variantParts.join(' · ')})` : '';
+    lines.push(
+      `• ${item.productName}${variantText} — ${item.quantity.toLocaleString('fa-IR')} عدد × ${formatToman(item.unitPrice)}`
+    );
+  }
+
+  lines.push('──────────────────');
+  lines.push('🔗 بررسی و تغییر وضعیت در پنل مدیریت: https://caseline.ir/admin');
+
+  return lines.join('\n').slice(0, 3900);
+}
+
+function translateSendMessageError(
+  errorCode: number | undefined,
+  description: string | undefined,
+  config: Partial<TelegramBotConfig>
+): string {
+  if (errorCode === 401) {
+    return 'توکن ربات نامعتبر است (خطای 401).';
+  }
+  if (errorCode === 403) {
+    return 'امکان ارسال پیام نیست. ابتدا ربات را در تلگرام باز کرده و دکمه Start را بزنید (یا اگر گروه است ربات را به گروه اضافه کنید).';
+  }
+  if (errorCode === 400) {
+    const desc = (description || '').toLowerCase();
+    if (desc.includes('chat not found')) {
+      return 'چت مدیر پیدا نشد. آیدی عددی (Chat ID) را بررسی کنید و مطمئن شوید دکمه Start ربات را زده‌اید.';
+    }
+    return `درخواست نامعتبر از تلگرام: ${maskSecrets(description || 'خطای 400', config)}`;
+  }
+  return `خطا در ارسال پیام تلگرام: ${maskSecrets(description || 'نامشخص', config)}`;
+}
+
+export async function sendOrderNotificationToAdmin(order: Order): Promise<void> {
+  try {
+    const db = await loadDb();
+    const config = db.telegramBot;
+    const token = (config.botToken || '').trim();
+    const adminChatId = (config.adminChatId || '').trim();
+
+    if (!config.notifyNewOrders || !token || !adminChatId) {
+      return;
+    }
+    if (!token.includes(':') || !ADMIN_CHAT_ID_REGEX.test(adminChatId)) {
+      await appendLog(
+        'warning',
+        `اعلان سفارش ${order.trackingCode} ارسال نشد: توکن ربات یا Admin Chat ID معتبر نیست.`,
+        config
+      );
+      return;
+    }
+
+    const agentRes = await prepareAgent(config, true);
+    if (agentRes.error) {
+      await appendLog(
+        'warning',
+        `اعلان سفارش ${order.trackingCode} ارسال نشد: ${agentRes.error}`,
+        config
+      );
+      return;
+    }
+
+    const text = buildOrderNotificationMessage(order);
+    const { api } = await telegramApiCall<{ message_id?: number }>(
+      token,
+      'sendMessage',
+      {
+        chat_id: adminChatId,
+        text,
+        disable_web_page_preview: true,
+      },
+      agentRes.agent,
+      12000
+    );
+
+    if (!api.ok) {
+      await appendLog(
+        'warning',
+        `اعلان سفارش ${order.trackingCode} ارسال نشد: ${translateSendMessageError(
+          api.error_code,
+          api.description,
+          config
+        )}`,
+        config
+      );
+      return;
+    }
+
+    await appendLog(
+      'success',
+      `اعلان سفارش جدید (${order.trackingCode}) به تلگرام مدیر ارسال شد.`,
+      config
+    );
+  } catch (err) {
+    const friendly = translateNetworkError(err, true);
+    await appendLog(
+      'warning',
+      `خطا در ارسال اعلان سفارش ${order.trackingCode} به تلگرام: ${friendly}`
+    );
+  }
+}
+
+export async function sendTestAdminNotification(
+  overrideConfig?: Partial<TelegramBotConfig>
+): Promise<{ ok: boolean; message: string }> {
+  const db = await loadDb();
+  const effective: TelegramBotConfig = {
+    ...db.telegramBot,
+    ...overrideConfig,
+    botToken: (overrideConfig?.botToken ?? db.telegramBot.botToken ?? '').trim(),
+    adminChatId: (
+      overrideConfig?.adminChatId ??
+      db.telegramBot.adminChatId ??
+      ''
+    ).trim(),
+    proxyUrl: (overrideConfig?.proxyUrl ?? db.telegramBot.proxyUrl ?? '').trim(),
+    useDirectConnection:
+      overrideConfig?.useDirectConnection ?? db.telegramBot.useDirectConnection,
+  };
+
+  if (!effective.botToken || !effective.botToken.includes(':')) {
+    return {
+      ok: false,
+      message: 'لطفاً ابتدا توکن معتبر ربات تلگرام را وارد کنید.',
+    };
+  }
+  if (!effective.adminChatId || !ADMIN_CHAT_ID_REGEX.test(effective.adminChatId)) {
+    return {
+      ok: false,
+      message:
+        'آیدی عددی چت مدیر (Admin Chat ID) معتبر نیست. مثلاً 123456789 یا برای گروه -1001234567890.',
+    };
+  }
+
+  const agentRes = await prepareAgent(effective, true);
+  if (agentRes.error) {
+    await appendLog('error', `تست اعلان سفارش ناموفق: ${agentRes.error}`, effective);
+    return { ok: false, message: agentRes.error };
+  }
+
+  const testText = [
+    '✅ تست اعلان سفارش کیس لاین موفق بود!',
+    `🕒 زمان تست: ${formatIranDateTime(new Date().toISOString())}`,
+    'از این پس به محض ثبت هر سفارش جدید روی سایت، جزئیات کامل آن فوراً اینجا ارسال می‌شود.',
+  ].join('\n');
+
+  try {
+    const { api } = await telegramApiCall<{ message_id?: number }>(
+      effective.botToken,
+      'sendMessage',
+      {
+        chat_id: effective.adminChatId,
+        text: testText,
+        disable_web_page_preview: true,
+      },
+      agentRes.agent,
+      12000
+    );
+
+    if (!api.ok) {
+      const msg = translateSendMessageError(api.error_code, api.description, effective);
+      await appendLog('error', `تست اعلان سفارش ناموفق: ${msg}`, effective);
+      return { ok: false, message: msg };
+    }
+
+    const okMsg = 'پیام تست با موفقیت به تلگرام مدیر ارسال شد. تلگرام خود را چک کنید!';
+    await appendLog('success', 'پیام تست اعلان سفارش به تلگرام مدیر ارسال شد.', effective);
+    return { ok: true, message: okMsg };
+  } catch (err) {
+    const friendly = translateNetworkError(err, !effective.useDirectConnection);
+    await appendLog('error', `تست اعلان سفارش ناموفق: ${friendly}`, effective);
+    return { ok: false, message: friendly };
+  }
 }

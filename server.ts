@@ -56,6 +56,8 @@ import {
   parseProxyUrl,
   restartTelegramBot,
   runTelegramDiagnostics,
+  sendOrderNotificationToAdmin,
+  sendTestAdminNotification,
   stopTelegramBot,
 } from './server/telegramBot.ts';
 
@@ -482,6 +484,7 @@ app.post('/api/orders', async (req, res) => {
     return;
   }
   res.status(201).json({ order: result.order });
+  void sendOrderNotificationToAdmin(result.order);
 });
 
 // Safe single-order tracking requiring matching trackingCode + mobile
@@ -1487,6 +1490,19 @@ app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
   const publishMode = raw.publishMode === 'published' ? 'published' : 'draft';
   const proxyUrl = typeof raw.proxyUrl === 'string' ? raw.proxyUrl.trim().slice(0, 2048) : '';
   const useDirectConnection = Boolean(raw.useDirectConnection);
+  const adminChatId =
+    typeof raw.adminChatId === 'string' ? raw.adminChatId.trim().slice(0, 80) : '';
+  if (
+    adminChatId &&
+    !/^(?:-?\d{5,20}|@[A-Za-z0-9_]{4,64})$/.test(adminChatId)
+  ) {
+    res.status(400).json({
+      error:
+        'فرمت آیدی عددی چت مدیر (Admin Chat ID) معتبر نیست. مثلاً 123456789 یا -1001234567890.',
+    });
+    return;
+  }
+  const notifyNewOrders = Boolean(raw.notifyNewOrders);
 
   const saved = await mutateDb((db) => {
     db.telegramBot = {
@@ -1497,6 +1513,8 @@ app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
       publishMode,
       proxyUrl,
       useDirectConnection,
+      adminChatId,
+      notifyNewOrders,
     };
     return db.telegramBot;
   });
@@ -1552,6 +1570,30 @@ app.post('/api/admin/telegram/restart', requireAdmin, async (_req, res) => {
       latestDb.telegramBot.useDirectConnection
     ),
     status: getLiveStatusSnapshot(),
+    logs: (latestDb.telegramLogs || []).slice(0, 10),
+  });
+});
+
+app.post('/api/admin/telegram/test-order-notify', requireAdmin, async (req, res) => {
+  const raw = req.body && typeof req.body === 'object' ? req.body : undefined;
+  const override = raw
+    ? {
+        botToken: typeof raw.botToken === 'string' ? raw.botToken : undefined,
+        adminChatId:
+          typeof raw.adminChatId === 'string' ? raw.adminChatId : undefined,
+        proxyUrl: typeof raw.proxyUrl === 'string' ? raw.proxyUrl : undefined,
+        useDirectConnection:
+          typeof raw.useDirectConnection === 'boolean'
+            ? raw.useDirectConnection
+            : undefined,
+      }
+    : undefined;
+
+  const result = await sendTestAdminNotification(override);
+  const latestDb = await loadDb();
+  res.json({
+    ok: result.ok,
+    message: result.message,
     logs: (latestDb.telegramLogs || []).slice(0, 10),
   });
 });

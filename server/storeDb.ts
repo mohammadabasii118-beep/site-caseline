@@ -94,6 +94,8 @@ export const DEFAULT_TELEGRAM_BOT_CONFIG: TelegramBotConfig = {
   proxyUrl: '',
   useDirectConnection: false,
   lastUpdateId: 0,
+  adminChatId: '',
+  notifyNewOrders: false,
 };
 
 export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
@@ -463,6 +465,11 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
                 parsed.telegramBot.lastUpdateId >= 0
                   ? Math.floor(parsed.telegramBot.lastUpdateId)
                   : 0,
+              adminChatId:
+                typeof parsed.telegramBot.adminChatId === 'string'
+                  ? parsed.telegramBot.adminChatId.trim()
+                  : '',
+              notifyNewOrders: Boolean(parsed.telegramBot.notifyNewOrders),
             }
           : { ...DEFAULT_TELEGRAM_BOT_CONFIG },
       telegramLogs: Array.isArray(parsed.telegramLogs)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  BellRing,
   Bot,
   CheckCircle2,
   Eye,
@@ -10,6 +11,7 @@ import {
   Radio,
   RefreshCw,
   Save,
+  Send,
   ShieldCheck,
   Trash2,
   Wifi,
@@ -276,6 +278,8 @@ export function AdminTelegramBotManager({
   const [publishMode, setPublishMode] = useState<TelegramPublishMode>('draft');
   const [proxyUrl, setProxyUrl] = useState('');
   const [useDirectConnection, setUseDirectConnection] = useState(false);
+  const [adminChatId, setAdminChatId] = useState('');
+  const [notifyNewOrders, setNotifyNewOrders] = useState(false);
 
   // Live state from backend
   const [status, setStatus] = useState<TelegramLiveStatus>({
@@ -302,6 +306,11 @@ export function AdminTelegramBotManager({
   // Action states
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const [isSendingTestOrder, setIsSendingTestOrder] = useState(false);
+  const [testNotifyFeedback, setTestNotifyFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [isClearingLogs, setIsClearingLogs] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -326,6 +335,8 @@ export function AdminTelegramBotManager({
         setPublishMode(data.config.publishMode === 'published' ? 'published' : 'draft');
         setProxyUrl(data.config.proxyUrl || '');
         setUseDirectConnection(Boolean(data.config.useDirectConnection));
+        setAdminChatId(data.config.adminChatId || '');
+        setNotifyNewOrders(Boolean(data.config.notifyNewOrders));
       }
       setStatus(data.status);
       setLogs(data.logs || []);
@@ -383,6 +394,8 @@ export function AdminTelegramBotManager({
         publishMode,
         proxyUrl: proxyUrl.trim(),
         useDirectConnection,
+        adminChatId: adminChatId.trim(),
+        notifyNewOrders,
       });
       setBotToken(data.config.botToken || '');
       setChannelId(data.config.channelId || '');
@@ -390,6 +403,8 @@ export function AdminTelegramBotManager({
       setPublishMode(data.config.publishMode === 'published' ? 'published' : 'draft');
       setProxyUrl(data.config.proxyUrl || '');
       setUseDirectConnection(Boolean(data.config.useDirectConnection));
+      setAdminChatId(data.config.adminChatId || '');
+      setNotifyNewOrders(Boolean(data.config.notifyNewOrders));
       setStatus(data.status);
       setLogs(data.logs || []);
       setFeedback({
@@ -443,6 +458,32 @@ export function AdminTelegramBotManager({
       });
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  const handleSendTestOrderNotify = async () => {
+    setTestNotifyFeedback(null);
+    setIsSendingTestOrder(true);
+    try {
+      const res = await adminApi.testTelegramOrderNotify({
+        botToken: botToken.trim(),
+        adminChatId: adminChatId.trim(),
+        proxyUrl: proxyUrl.trim(),
+        useDirectConnection,
+      });
+      setLogs(res.logs || []);
+      setTestNotifyFeedback({
+        type: res.ok ? 'success' : 'error',
+        text: res.message,
+      });
+    } catch (err) {
+      setTestNotifyFeedback({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'ارسال پیام تست ناموفق بود.',
+      });
+    } finally {
+      setIsSendingTestOrder(false);
     }
   };
 
@@ -882,6 +923,106 @@ export function AdminTelegramBotManager({
           </div>
         </section>
       </div>
+
+      {/* Card 3: Instant New Order Notifications to Admin Telegram */}
+      <section className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-blue-600" />
+              <h3 className="text-base font-bold text-slate-900">
+                اعلان آنی سفارش جدید به تلگرام مدیر
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500">
+              به محض اینکه مشتری روی سایت سفارشی ثبت کند، خلاصه کامل سفارش (مبلغ،
+              آدرس، موبایل و لیست کالاها) فوراً از طریق همین ربات برای شما ارسال
+              می‌شود.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={notifyNewOrders}
+            onClick={() => setNotifyNewOrders((prev) => !prev)}
+            className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 cursor-pointer ${
+              notifyNewOrders ? 'bg-blue-600' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                notifyNewOrders ? '-translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="tg-admin-chat-id"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              آیدی عددی چت یا گروه خصوصی مدیر (Admin Chat ID)
+            </label>
+            <input
+              id="tg-admin-chat-id"
+              type="text"
+              dir="ltr"
+              value={adminChatId}
+              onChange={(e) => setAdminChatId(e.target.value)}
+              placeholder="123456789 یا -1001234567890"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none text-xs sm:text-sm font-mono text-left text-slate-800"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleSendTestOrderNotify()}
+            disabled={isSendingTestOrder || isSaving}
+            className="h-10 px-4 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            {isSendingTestOrder ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>ارسال پیام تست</span>
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          راهنما: یک بار ربات خود را در تلگرام باز کنید و دکمه{' '}
+          <span className="font-semibold text-slate-700" dir="ltr">
+            Start
+          </span>{' '}
+          را بزنید (یا ربات را به یک گروه خصوصی اضافه کنید). برای گرفتن آیدی عددی
+          خودتان می‌توانید به ربات{' '}
+          <span className="font-mono font-semibold text-blue-700" dir="ltr">
+            @userinfobot
+          </span>{' '}
+          پیام دهید. پس از زدن پیام تست، حتماً روی «ذخیره و راه‌اندازی مجدد ربات»
+          کلیک کنید.
+        </p>
+
+        {testNotifyFeedback && (
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
+              testNotifyFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          >
+            {testNotifyFeedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{testNotifyFeedback.text}</span>
+          </div>
+        )}
+      </section>
 
       {/* Action Buttons */}
       <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">

@@ -287,6 +287,8 @@ export interface TelegramBotConfig {
   proxyUrl: string;
   useDirectConnection: boolean;
   lastUpdateId: number;
+  adminChatId?: string;
+  notifyNewOrders?: boolean;
 }
 
 export interface ParsedProxyInfo {
