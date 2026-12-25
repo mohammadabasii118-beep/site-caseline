@@ -1,0 +1,2017 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
+import https from 'node:https';
+import net from 'node:net';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+import type {
+  CategoryId,
+  ParsedProxyInfo,
+  Product,
+  ProductColor,
+  TelegramActivityLog,
+  TelegramBotConfig,
+  TelegramDiagnosticsResult,
+  TelegramLiveStatus,
+  TelegramLogLevel,
+  TelegramProxyProtocol,
+} from '../src/types/store.ts';
+import {
+  assertSafeDataPath,
+  DATA_DIR,
+  loadDb,
+  mutateDb,
+  saveUploadedBuffer,
+} from './storeDb.ts';
+
+const execFileAsync = promisify(execFile);
+
+const XRAY_LOCAL_HOST = '127.0.0.1';
+const XRAY_LOCAL_PORT = 10808;
+const XRAY_LOCAL_SOCKS_URL = `socks5h://${XRAY_LOCAL_HOST}:${XRAY_LOCAL_PORT}`;
+const XRAY_CONFIG_FILE = path.resolve(DATA_DIR, 'xray-config.json');
+const XRAY_CONFIG_TEMP = path.resolve(DATA_DIR, 'xray-config.json.tmp');
+const TELEGRAM_API_HOST = 'api.telegram.org';
+const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_LOGS = 20;
+const ALBUM_FLUSH_DELAY_MS = 2800;
+
+const MISSING_XRAY_MESSAGE =
+  'برای لینک‌های VLESS/VMess/Trojan لازم است xray-core روی سرور نصب شود.';
+
+// ==========================================
+// Internal Runtime State
+// ==========================================
+
+let xrayProcess: ChildProcess | null = null;
+let xrayActiveProxyUrl = '';
+let cachedXrayBinary: string | null | undefined;
+let pollingTimer: NodeJS.Timeout | null = null;
+let pollingActive = false;
+let pollingGeneration = 0;
+let currentAbortController: AbortController | null = null;
+
+interface TelegramPhotoSize {
+  file_id: string;
+  file_size?: number;
+  width: number;
+  height: number;
+}
+
+interface TelegramChannelPost {
+  message_id: number;
+  date: number;
+  chat: {
+    id: number;
+    title?: string;
+    username?: string;
+    type: string;
+  };
+  caption?: string;
+  text?: string;
+  photo?: TelegramPhotoSize[];
+  media_group_id?: string;
+}
+
+interface TelegramUpdate {
+  update_id: number;
+  channel_post?: TelegramChannelPost;
+}
+
+interface PendingAlbum {
+  timer: NodeJS.Timeout;
+  posts: TelegramChannelPost[];
+  configSnapshot: TelegramBotConfig;
+}
+
+const pendingAlbums = new Map<string, PendingAlbum>();
+
+const liveStatus: TelegramLiveStatus = {
+  proxyOk: null,
+  proxyPingMs: null,
+  proxyMessage: 'هنوز بررسی نشده است.',
+  xrayInstalled: false,
+  xrayRunning: false,
+  botOk: null,
+  botName: null,
+  botUsername: null,
+  botMessage: 'هنوز بررسی نشده است.',
+  channelOk: null,
+  channelTitle: null,
+  channelMessage: 'هنوز بررسی نشده است.',
+  pollingActive: false,
+  lastCheckedAt: null,
+};
+
+// ==========================================
+// Helpers & Secret Masking
+// ==========================================
+
+function maskSecrets(input: string, config?: Partial<TelegramBotConfig>): string {
+  let out = input;
+  if (config?.botToken && config.botToken.length > 6) {
+    out = out.split(config.botToken).join('***');
+  }
+  out = out.replace(/bot\d+:[A-Za-z0-9_-]{20,}/g, 'bot***');
+  return out;
+}
+
+function toEnglishDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+}
+
+function getCurrentTimeLabel(): string {
+  return new Date().toLocaleTimeString('fa-IR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+async function appendLog(
+  level: TelegramLogLevel,
+  message: string,
+  config?: Partial<TelegramBotConfig>
+): Promise<TelegramActivityLog[]> {
+  const safeMessage = maskSecrets(String(message || '').trim(), config).slice(0, 320);
+  const entry: TelegramActivityLog = {
+    id: `tglog-${Date.now()}-${randomBytes(3).toString('hex')}`,
+    timestamp: `${getCurrentTimeLabel()} · ${new Date().toLocaleDateString('fa-IR')}`,
+    level,
+    message: safeMessage,
+  };
+  return mutateDb((db) => {
+    db.telegramLogs = [entry, ...(db.telegramLogs || [])].slice(0, MAX_LOGS);
+    return db.telegramLogs;
+  });
+}
+
+export async function clearTelegramLogs(): Promise<TelegramActivityLog[]> {
+  return mutateDb((db) => {
+    db.telegramLogs = [];
+    return [];
+  });
+}
+
+export function getLiveStatusSnapshot(): TelegramLiveStatus {
+  return {
+    ...liveStatus,
+    pollingActive,
+    xrayRunning: Boolean(xrayProcess && xrayProcess.exitCode === null && !xrayProcess.killed),
+  };
+}
+
+// ==========================================
+// Proxy / V2Ray Link Parser & Xray Config Builder
+// ==========================================
+
+interface VmessJsonPayload {
+  v?: string | number;
+  ps?: string;
+  add?: string;
+  port?: string | number;
+  id?: string;
+  aid?: string | number;
+  scy?: string;
+  net?: string;
+  type?: string;
+  host?: string;
+  path?: string;
+  tls?: string;
+  sni?: string;
+  alpn?: string;
+  fp?: string;
+}
+
+const PROTOCOL_LABELS: Record<TelegramProxyProtocol, string> = {
+  direct: 'اتصال مستقیم (بدون پروکسی)',
+  socks5: 'SOCKS5',
+  socks5h: 'SOCKS5H (DNS از پروکسی)',
+  http: 'HTTP Proxy',
+  https: 'HTTPS Proxy',
+  vless: 'VLESS (Xray-core)',
+  vmess: 'VMess (Xray-core)',
+  trojan: 'Trojan (Xray-core)',
+  unknown: 'نامعتبر',
+};
+
+function decodeBase64Flexible(raw: string): string {
+  const cleaned = raw.trim().replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = cleaned.length % 4;
+  const padded = padLen === 0 ? cleaned : cleaned + '='.repeat(4 - padLen);
+  return Buffer.from(padded, 'base64').toString('utf8');
+}
+
+function isValidPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+function parseVmessPayload(rawUrl: string): {
+  info: ParsedProxyInfo;
+  outbound?: Record<string, unknown>;
+} {
+  try {
+    const encoded = rawUrl.trim().slice('vmess://'.length);
+    const decoded = decodeBase64Flexible(encoded);
+    const data = JSON.parse(decoded) as VmessJsonPayload;
+    const host = String(data.add || '').trim();
+    const port = Number(data.port);
+    const id = String(data.id || '').trim();
+
+    if (!host || !isValidPort(port) || !id) {
+      return {
+        info: {
+          protocol: 'vmess',
+          host,
+          port: isValidPort(port) ? port : null,
+          valid: false,
+          label: PROTOCOL_LABELS.vmess,
+          needsXray: true,
+          error: 'لینک VMess ناقص است (آدرس، پورت یا UUID یافت نشد).',
+        },
+      };
+    }
+
+    const network = String(data.net || 'tcp').toLowerCase();
+    const tlsMode = String(data.tls || '').toLowerCase() === 'tls' ? 'tls' : 'none';
+    const streamSettings = buildXrayStreamSettings({
+      network,
+      security: tlsMode,
+      sni: data.sni || data.host || host,
+      fp: data.fp,
+      alpn: data.alpn,
+      wsPath: data.path,
+      wsHost: data.host,
+      grpcServiceName: data.path,
+      headerType: data.type,
+    });
+
+    return {
+      info: {
+        protocol: 'vmess',
+        host,
+        port,
+        valid: true,
+        label: PROTOCOL_LABELS.vmess,
+        needsXray: true,
+      },
+      outbound: {
+        tag: 'proxy',
+        protocol: 'vmess',
+        settings: {
+          vnext: [
+            {
+              address: host,
+              port,
+              users: [
+                {
+                  id,
+                  alterId: Math.max(0, Number(data.aid) || 0),
+                  security: String(data.scy || 'auto'),
+                },
+              ],
+            },
+          ],
+        },
+        streamSettings,
+      },
+    };
+  } catch {
+    return {
+      info: {
+        protocol: 'vmess',
+        host: '',
+        port: null,
+        valid: false,
+        label: PROTOCOL_LABELS.vmess,
+        needsXray: true,
+        error: 'ساختار Base64 یا JSON لینک VMess معتبر نیست.',
+      },
+    };
+  }
+}
+
+function buildXrayStreamSettings(params: {
+  network: string;
+  security: string;
+  sni?: string;
+  fp?: string;
+  alpn?: string;
+  pbk?: string;
+  sid?: string;
+  spx?: string;
+  wsPath?: string;
+  wsHost?: string;
+  grpcServiceName?: string;
+  headerType?: string;
+  allowInsecure?: boolean;
+}): Record<string, unknown> {
+  const network =
+    params.network === 'ws' ||
+    params.network === 'grpc' ||
+    params.network === 'tcp' ||
+    params.network === 'httpupgrade' ||
+    params.network === 'h2' ||
+    params.network === 'splithttp' ||
+    params.network === 'xhttp'
+      ? params.network
+      : 'tcp';
+
+  const security =
+    params.security === 'tls' || params.security === 'reality'
+      ? params.security
+      : 'none';
+
+  const stream: Record<string, unknown> = { network, security };
+
+  if (security === 'tls') {
+    const tlsSettings: Record<string, unknown> = {};
+    if (params.sni) tlsSettings.serverName = params.sni;
+    if (params.fp) tlsSettings.fingerprint = params.fp;
+    if (params.alpn) {
+      tlsSettings.alpn = params.alpn
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean);
+    }
+    if (params.allowInsecure) tlsSettings.allowInsecure = true;
+    stream.tlsSettings = tlsSettings;
+  } else if (security === 'reality') {
+    stream.realitySettings = {
+      serverName: params.sni || '',
+      fingerprint: params.fp || 'chrome',
+      publicKey: params.pbk || '',
+      shortId: params.sid || '',
+      spiderX: params.spx || '/',
+    };
+  }
+
+  if (network === 'ws') {
+    const wsSettings: Record<string, unknown> = {
+      path: params.wsPath || '/',
+    };
+    if (params.wsHost) {
+      wsSettings.headers = { Host: params.wsHost };
+    }
+    stream.wsSettings = wsSettings;
+  } else if (network === 'grpc') {
+    stream.grpcSettings = {
+      serviceName: params.grpcServiceName || '',
+    };
+  } else if (network === 'httpupgrade') {
+    const huSettings: Record<string, unknown> = {
+      path: params.wsPath || '/',
+    };
+    if (params.wsHost) huSettings.host = params.wsHost;
+    stream.httpupgradeSettings = huSettings;
+  } else if (network === 'splithttp' || network === 'xhttp') {
+    const xSettings: Record<string, unknown> = {
+      path: params.wsPath || '/',
+    };
+    if (params.wsHost) xSettings.host = params.wsHost;
+    stream.xhttpSettings = xSettings;
+  } else if (network === 'h2') {
+    stream.httpSettings = {
+      path: params.wsPath || '/',
+      ...(params.wsHost ? { host: [params.wsHost] } : {}),
+    };
+  } else if (network === 'tcp' && params.headerType === 'http') {
+    stream.tcpSettings = {
+      header: {
+        type: 'http',
+        request: {
+          version: '1.1',
+          method: 'GET',
+          path: [params.wsPath || '/'],
+          headers: params.wsHost ? { Host: [params.wsHost] } : {},
+        },
+      },
+    };
+  }
+
+  return stream;
+}
+
+function parseVlessOrTrojan(
+  rawUrl: string,
+  protocol: 'vless' | 'trojan'
+): { info: ParsedProxyInfo; outbound?: Record<string, unknown> } {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.trim();
+    const port = Number(parsed.port);
+    const credential = decodeURIComponent(parsed.username || '').trim();
+
+    if (!host || !isValidPort(port) || !credential) {
+      return {
+        info: {
+          protocol,
+          host,
+          port: isValidPort(port) ? port : null,
+          valid: false,
+          label: PROTOCOL_LABELS[protocol],
+          needsXray: true,
+          error: `لینک ${protocol.toUpperCase()} ناقص است (آدرس، پورت یا شناسه کاربر معتبر نیست).`,
+        },
+      };
+    }
+
+    const q = parsed.searchParams;
+    const network = (q.get('type') || 'tcp').toLowerCase();
+    const security = (
+      q.get('security') || (protocol === 'trojan' ? 'tls' : 'none')
+    ).toLowerCase();
+
+    const streamSettings = buildXrayStreamSettings({
+      network,
+      security,
+      sni: q.get('sni') || q.get('peer') || host,
+      fp: q.get('fp') || undefined,
+      alpn: q.get('alpn') || undefined,
+      pbk: q.get('pbk') || undefined,
+      sid: q.get('sid') || undefined,
+      spx: q.get('spx') || undefined,
+      wsPath: q.get('path') || '/',
+      wsHost: q.get('host') || undefined,
+      grpcServiceName: q.get('serviceName') || q.get('path') || '',
+      headerType: q.get('headerType') || undefined,
+      allowInsecure: q.get('allowInsecure') === '1' || q.get('insecure') === '1',
+    });
+
+    const outbound: Record<string, unknown> =
+      protocol === 'vless'
+        ? {
+            tag: 'proxy',
+            protocol: 'vless',
+            settings: {
+              vnext: [
+                {
+                  address: host,
+                  port,
+                  users: [
+                    {
+                      id: credential,
+                      encryption: q.get('encryption') || 'none',
+                      ...(q.get('flow') ? { flow: q.get('flow') } : {}),
+                    },
+                  ],
+                },
+              ],
+            },
+            streamSettings,
+          }
+        : {
+            tag: 'proxy',
+            protocol: 'trojan',
+            settings: {
+              servers: [
+                {
+                  address: host,
+                  port,
+                  password: credential,
+                },
+              ],
+            },
+            streamSettings,
+          };
+
+    return {
+      info: {
+        protocol,
+        host,
+        port,
+        valid: true,
+        label: PROTOCOL_LABELS[protocol],
+        needsXray: true,
+      },
+      outbound,
+    };
+  } catch {
+    return {
+      info: {
+        protocol,
+        host: '',
+        port: null,
+        valid: false,
+        label: PROTOCOL_LABELS[protocol],
+        needsXray: true,
+        error: `ساختار لینک ${protocol.toUpperCase()} معتبر نیست.`,
+      },
+    };
+  }
+}
+
+export function parseProxyUrlDetailed(
+  rawUrl: string,
+  useDirectConnection = false
+): { info: ParsedProxyInfo; xrayOutbound?: Record<string, unknown> } {
+  if (useDirectConnection) {
+    return {
+      info: {
+        protocol: 'direct',
+        host: 'api.telegram.org',
+        port: 443,
+        valid: true,
+        label: PROTOCOL_LABELS.direct,
+        needsXray: false,
+      },
+    };
+  }
+
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return {
+      info: {
+        protocol: 'unknown',
+        host: '',
+        port: null,
+        valid: false,
+        label: 'لینک پروکسی وارد نشده',
+        needsXray: false,
+        error: 'لینک پروکسی یا VPN را وارد کنید یا حالت اتصال مستقیم را فعال نمایید.',
+      },
+    };
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('vmess://')) {
+    const r = parseVmessPayload(trimmed);
+    return { info: r.info, xrayOutbound: r.outbound };
+  }
+  if (lower.startsWith('vless://')) {
+    const r = parseVlessOrTrojan(trimmed, 'vless');
+    return { info: r.info, xrayOutbound: r.outbound };
+  }
+  if (lower.startsWith('trojan://')) {
+    const r = parseVlessOrTrojan(trimmed, 'trojan');
+    return { info: r.info, xrayOutbound: r.outbound };
+  }
+
+  if (
+    lower.startsWith('socks5://') ||
+    lower.startsWith('socks5h://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('https://')
+  ) {
+    try {
+      const parsed = new URL(trimmed);
+      const scheme = parsed.protocol.replace(':', '') as
+        | 'socks5'
+        | 'socks5h'
+        | 'http'
+        | 'https';
+      const port = parsed.port
+        ? Number(parsed.port)
+        : scheme === 'https'
+        ? 443
+        : scheme === 'http'
+        ? 80
+        : NaN;
+      const host = parsed.hostname.trim();
+
+      if (!host || !isValidPort(port)) {
+        return {
+          info: {
+            protocol: scheme,
+            host,
+            port: isValidPort(port) ? port : null,
+            valid: false,
+            label: PROTOCOL_LABELS[scheme],
+            needsXray: false,
+            error: 'آدرس سرور یا پورت پروکسی معتبر نیست.',
+          },
+        };
+      }
+
+      return {
+        info: {
+          protocol: scheme,
+          host,
+          port,
+          valid: true,
+          label: PROTOCOL_LABELS[scheme],
+          needsXray: false,
+        },
+      };
+    } catch {
+      return {
+        info: {
+          protocol: 'unknown',
+          host: '',
+          port: null,
+          valid: false,
+          label: PROTOCOL_LABELS.unknown,
+          needsXray: false,
+          error: 'فرمت لینک پروکسی معتبر نیست.',
+        },
+      };
+    }
+  }
+
+  return {
+    info: {
+      protocol: 'unknown',
+      host: '',
+      port: null,
+      valid: false,
+      label: PROTOCOL_LABELS.unknown,
+      needsXray: false,
+      error:
+        'پروتکل پشتیبانی نمی‌شود. از socks5://، socks5h://، http://، https://، vless://، vmess:// یا trojan:// استفاده کنید.',
+    },
+  };
+}
+
+export function parseProxyUrl(
+  rawUrl: string,
+  useDirectConnection = false
+): ParsedProxyInfo {
+  return parseProxyUrlDetailed(rawUrl, useDirectConnection).info;
+}
+
+// ==========================================
+// Xray-core Binary Detection & Process Lifecycle
+// ==========================================
+
+async function findXrayBinary(): Promise<string | null> {
+  if (cachedXrayBinary !== undefined) {
+    if (cachedXrayBinary === null) return null;
+    try {
+      await fs.access(cachedXrayBinary);
+      return cachedXrayBinary;
+    } catch {
+      cachedXrayBinary = undefined;
+    }
+  }
+
+  const knownPaths = [
+    '/usr/local/bin/xray',
+    '/usr/bin/xray',
+    '/opt/xray/xray',
+  ];
+  for (const candidate of knownPaths) {
+    try {
+      await fs.access(candidate);
+      cachedXrayBinary = candidate;
+      liveStatus.xrayInstalled = true;
+      return candidate;
+    } catch {
+      // continue
+    }
+  }
+
+  try {
+    const { stdout } = await execFileAsync('which', ['xray'], { timeout: 2500 });
+    const found = stdout.trim().split('\n')[0]?.trim();
+    if (found) {
+      await fs.access(found);
+      cachedXrayBinary = found;
+      liveStatus.xrayInstalled = true;
+      return found;
+    }
+  } catch {
+    // not installed
+  }
+
+  cachedXrayBinary = null;
+  liveStatus.xrayInstalled = false;
+  return null;
+}
+
+function waitForTcpPort(host: string, port: number, timeoutMs = 3500): Promise<boolean> {
+  const startedAt = Date.now();
+  return new Promise((resolve) => {
+    const attempt = () => {
+      const socket = new net.Socket();
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        if (ok) {
+          resolve(true);
+        } else if (Date.now() - startedAt >= timeoutMs) {
+          resolve(false);
+        } else {
+          setTimeout(attempt, 200);
+        }
+      };
+      socket.setTimeout(600);
+      socket.once('connect', () => done(true));
+      socket.once('timeout', () => done(false));
+      socket.once('error', () => done(false));
+      socket.connect(port, host);
+    };
+    attempt();
+  });
+}
+
+export async function stopXrayProcess(): Promise<void> {
+  const proc = xrayProcess;
+  xrayProcess = null;
+  xrayActiveProxyUrl = '';
+  liveStatus.xrayRunning = false;
+  if (!proc || proc.exitCode !== null || proc.killed) return;
+
+  await new Promise<void>((resolve) => {
+    const timeout = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      resolve();
+    }, 2000);
+    proc.once('exit', () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      clearTimeout(timeout);
+      resolve();
+    }
+  });
+}
+
+async function ensureXrayForConfig(
+  proxyUrl: string,
+  outbound: Record<string, unknown>
+): Promise<{ ok: boolean; error?: string; xrayInstalled: boolean }> {
+  const binary = await findXrayBinary();
+  if (!binary) {
+    await stopXrayProcess();
+    return {
+      ok: false,
+      xrayInstalled: false,
+      error: MISSING_XRAY_MESSAGE,
+    };
+  }
+
+  // If already running with the exact same URL and port responds, reuse it
+  if (
+    xrayProcess &&
+    xrayProcess.exitCode === null &&
+    !xrayProcess.killed &&
+    xrayActiveProxyUrl === proxyUrl
+  ) {
+    const alive = await waitForTcpPort(XRAY_LOCAL_HOST, XRAY_LOCAL_PORT, 900);
+    if (alive) {
+      liveStatus.xrayRunning = true;
+      return { ok: true, xrayInstalled: true };
+    }
+  }
+
+  await stopXrayProcess();
+
+  const xrayConfig = {
+    log: {
+      loglevel: 'warning',
+    },
+    inbounds: [
+      {
+        tag: 'caseline-socks-in',
+        listen: XRAY_LOCAL_HOST,
+        port: XRAY_LOCAL_PORT,
+        protocol: 'socks',
+        settings: {
+          auth: 'noauth',
+          udp: true,
+        },
+      },
+    ],
+    outbounds: [
+      outbound,
+      {
+        tag: 'direct',
+        protocol: 'freedom',
+      },
+    ],
+  };
+
+  assertSafeDataPath(XRAY_CONFIG_FILE);
+  assertSafeDataPath(XRAY_CONFIG_TEMP);
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(XRAY_CONFIG_TEMP, JSON.stringify(xrayConfig, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  await fs.rename(XRAY_CONFIG_TEMP, XRAY_CONFIG_FILE);
+
+  let spawnStderr = '';
+  const child = spawn(binary, ['run', '-config', XRAY_CONFIG_FILE], {
+    shell: false,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  xrayProcess = child;
+  xrayActiveProxyUrl = proxyUrl;
+
+  child.stderr?.on('data', (chunk: Buffer) => {
+    if (spawnStderr.length < 600) {
+      spawnStderr += chunk.toString('utf8');
+    }
+  });
+
+  child.once('exit', () => {
+    if (xrayProcess === child) {
+      xrayProcess = null;
+      xrayActiveProxyUrl = '';
+      liveStatus.xrayRunning = false;
+    }
+  });
+
+  const ready = await waitForTcpPort(XRAY_LOCAL_HOST, XRAY_LOCAL_PORT, 3500);
+  if (!ready) {
+    await stopXrayProcess();
+    const detail = spawnStderr.trim().split('\n').slice(-1)[0];
+    return {
+      ok: false,
+      xrayInstalled: true,
+      error: detail
+        ? `اجرای xray-core ناموفق بود: ${maskSecrets(detail)}`
+        : 'سرویس xray-core روی پورت محلی 10808 بالا نیامد. تنظیمات لینک VPN را بررسی کنید.',
+    };
+  }
+
+  liveStatus.xrayRunning = true;
+  return { ok: true, xrayInstalled: true };
+}
+
+// ==========================================
+// Isolated HTTPS Agent (Strictly for Telegram Only)
+// ==========================================
+
+async function prepareAgent(
+  config: TelegramBotConfig,
+  ensureXray = true
+): Promise<{
+  agent?: https.Agent;
+  parsed: ParsedProxyInfo;
+  xrayInstalled: boolean;
+  error?: string;
+}> {
+  const xrayInstalled = Boolean(await findXrayBinary());
+  if (config.useDirectConnection) {
+    return {
+      agent: undefined,
+      parsed: parseProxyUrl('', true),
+      xrayInstalled,
+    };
+  }
+
+  const { info, xrayOutbound } = parseProxyUrlDetailed(config.proxyUrl, false);
+  if (!info.valid) {
+    return {
+      parsed: info,
+      xrayInstalled,
+      error: info.error || 'لینک پروکسی معتبر نیست.',
+    };
+  }
+
+  if (info.needsXray) {
+    if (!xrayOutbound) {
+      return {
+        parsed: info,
+        xrayInstalled,
+        error: info.error || 'تبدیل لینک V2Ray به تنظیمات Xray ناموفق بود.',
+      };
+    }
+    if (ensureXray) {
+      const xrayRes = await ensureXrayForConfig(config.proxyUrl, xrayOutbound);
+      if (!xrayRes.ok) {
+        return {
+          parsed: info,
+          xrayInstalled: xrayRes.xrayInstalled,
+          error: xrayRes.error,
+        };
+      }
+    }
+    return {
+      agent: new SocksProxyAgent(XRAY_LOCAL_SOCKS_URL),
+      parsed: info,
+      xrayInstalled: true,
+    };
+  }
+
+  if (info.protocol === 'socks5' || info.protocol === 'socks5h') {
+    return {
+      agent: new SocksProxyAgent(config.proxyUrl.trim()),
+      parsed: info,
+      xrayInstalled,
+    };
+  }
+
+  if (info.protocol === 'http' || info.protocol === 'https') {
+    return {
+      agent: new HttpsProxyAgent(config.proxyUrl.trim()),
+      parsed: info,
+      xrayInstalled,
+    };
+  }
+
+  return {
+    parsed: info,
+    xrayInstalled,
+    error: 'پروتکل پروکسی پشتیبانی نمی‌شود.',
+  };
+}
+
+function translateNetworkError(err: unknown, usingProxy: boolean): string {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const code = (err as NodeJS.ErrnoException)?.code || '';
+  if (code === 'ABORT_ERR' || msg.includes('aborted')) {
+    return 'درخواست لغو شد.';
+  }
+  if (code === 'ETIMEDOUT' || msg.toLowerCase().includes('timeout')) {
+    return usingProxy
+      ? 'زمان اتصال از طریق پروکسی به پایان رسید (احتمالاً سرور پروکسی قطع یا کند است).'
+      : 'زمان اتصال به سرور تلگرام به پایان رسید (احتمالاً دسترسی مستقیم از ایران مسدود است).';
+  }
+  if (code === 'ECONNREFUSED') {
+    return usingProxy
+      ? 'سرور پروکسی اتصال را رد کرد (آدرس یا پورت را بررسی کنید).'
+      : 'اتصال به سرور تلگرام رد شد.';
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return 'آدرس سرور پروکسی یا تلگرام پیدا نشد (مشکل DNS).';
+  }
+  if (msg.includes('Proxy connection ended') || msg.includes('Socks')) {
+    return 'پروکسی پاسخ صحیح نداد یا نام کاربری/رمز آن اشتباه است.';
+  }
+  return usingProxy
+    ? `خطا در اتصال از طریق پروکسی: ${maskSecrets(msg).slice(0, 140)}`
+    : `خطا در اتصال به تلگرام: ${maskSecrets(msg).slice(0, 140)}`;
+}
+
+function httpsJsonRequest<T>(
+  requestPath: string,
+  options: {
+    method?: 'GET' | 'POST';
+    body?: Record<string, unknown>;
+    agent?: https.Agent;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }
+): Promise<{ statusCode: number; data: T; latencyMs: number }> {
+  const startedAt = Date.now();
+  const payload = options.body ? JSON.stringify(options.body) : undefined;
+  const timeoutMs = options.timeoutMs ?? 12000;
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: TELEGRAM_API_HOST,
+        port: 443,
+        path: requestPath,
+        method: options.method || (payload ? 'POST' : 'GET'),
+        agent: options.agent,
+        timeout: timeoutMs,
+        headers: payload
+          ? {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(payload),
+            }
+          : undefined,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const latencyMs = Date.now() - startedAt;
+          const raw = Buffer.concat(chunks).toString('utf8');
+          try {
+            const parsed = JSON.parse(raw) as T;
+            resolve({ statusCode: res.statusCode || 0, data: parsed, latencyMs });
+          } catch {
+            reject(new Error(`پاسخ نامعتبر از api.telegram.org (کد ${res.statusCode || 0})`));
+          }
+        });
+      }
+    );
+
+    const onAbort = () => {
+      req.destroy(Object.assign(new Error('Request aborted'), { code: 'ABORT_ERR' }));
+    };
+    if (options.signal) {
+      if (options.signal.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    req.on('timeout', () => {
+      req.destroy(Object.assign(new Error('Connection timeout'), { code: 'ETIMEDOUT' }));
+    });
+
+    req.on('error', (err) => {
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+      reject(err);
+    });
+
+    req.on('close', () => {
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+    });
+
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+function httpsDownloadBuffer(
+  requestPath: string,
+  agent?: https.Agent,
+  timeoutMs = 20000
+): Promise<{ buffer: Buffer; contentType: string }> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: TELEGRAM_API_HOST,
+        port: 443,
+        path: requestPath,
+        method: 'GET',
+        agent,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        if ((res.statusCode || 0) < 200 || (res.statusCode || 0) >= 300) {
+          res.resume();
+          reject(new Error(`دانلود فایل از تلگرام ناموفق بود (کد ${res.statusCode})`));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > MAX_DOWNLOAD_BYTES) {
+            req.destroy(new Error('حجم عکس بیشتر از ۵ مگابایت است.'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          resolve({
+            buffer: Buffer.concat(chunks),
+            contentType: String(res.headers['content-type'] || ''),
+          });
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(Object.assign(new Error('Download timeout'), { code: 'ETIMEDOUT' }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+interface TelegramApiResponse<T> {
+  ok: boolean;
+  result?: T;
+  error_code?: number;
+  description?: string;
+}
+
+async function telegramApiCall<T>(
+  botToken: string,
+  method: string,
+  params: Record<string, unknown> | undefined,
+  agent: https.Agent | undefined,
+  timeoutMs = 15000,
+  signal?: AbortSignal
+): Promise<{ api: TelegramApiResponse<T>; latencyMs: number }> {
+  const safeToken = botToken.trim();
+  const safeMethod = method.replace(/[^a-zA-Z0-9_]/g, '');
+  const res = await httpsJsonRequest<TelegramApiResponse<T>>(
+    `/bot${encodeURIComponent(safeToken)}/${safeMethod}`,
+    {
+      method: params ? 'POST' : 'GET',
+      body: params,
+      agent,
+      timeoutMs,
+      signal,
+    }
+  );
+  return { api: res.data, latencyMs: res.latencyMs };
+}
+
+function normalizeChannelIdentifier(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^-?\d+$/.test(trimmed)) return trimmed;
+  const cleaned = trimmed
+    .replace(/^https?:\/\/t\.me\//i, '')
+    .replace(/^t\.me\//i, '')
+    .split(/[/?#]/)[0]
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.startsWith('@') ? cleaned : `@${cleaned}`;
+}
+
+function doesPostMatchChannel(
+  post: TelegramChannelPost,
+  configuredChannel: string
+): boolean {
+  const norm = normalizeChannelIdentifier(configuredChannel);
+  if (!norm) return true;
+  if (/^-?\d+$/.test(norm)) {
+    return String(post.chat.id) === norm;
+  }
+  const targetUser = norm.slice(1).toLowerCase();
+  return Boolean(post.chat.username && post.chat.username.toLowerCase() === targetUser);
+}
+
+// ==========================================
+// Smart Persian Caption Parser
+// ==========================================
+
+const COLOR_DICTIONARY: Array<{ keywords: string[]; color: ProductColor }> = [
+  { keywords: ['آبی کاربنی', 'کاربنی'], color: { name: 'آبی کاربنی', hex: '#1E3A8A' } },
+  { keywords: ['آبی یخی', 'یخی'], color: { name: 'آبی یخی', hex: '#93C5FD' } },
+  { keywords: ['سرمه‌ای', 'سرمه ای', 'سرمه'], color: { name: 'سرمه‌ای', hex: '#1E293B' } },
+  { keywords: ['آبی'], color: { name: 'آبی', hex: '#2563EB' } },
+  { keywords: ['مشکی', 'سیاه', 'black'], color: { name: 'مشکی', hex: '#111827' } },
+  { keywords: ['سفید', 'white'], color: { name: 'سفید', hex: '#F8FAFC' } },
+  { keywords: ['شفاف', 'بیرنگ', 'بی‌رنگ', 'کلیر', 'clear'], color: { name: 'شفاف', hex: '#E2E8F0' } },
+  { keywords: ['تیتانیوم صحرایی', 'صحرایی'], color: { name: 'تیتانیوم صحرایی', hex: '#C2A88D' } },
+  { keywords: ['تیتانیوم طبیعی', 'تیتانیوم'], color: { name: 'تیتانیوم', hex: '#94A3B8' } },
+  { keywords: ['قرمز', 'red'], color: { name: 'قرمز', hex: '#DC2626' } },
+  { keywords: ['زرشکی'], color: { name: 'زرشکی', hex: '#9F1239' } },
+  { keywords: ['سبز یشمی', 'یشمی'], color: { name: 'سبز یشمی', hex: '#0F766E' } },
+  { keywords: ['سبز', 'green'], color: { name: 'سبز', hex: '#16A34A' } },
+  { keywords: ['زرد', 'yellow'], color: { name: 'زرد', hex: '#EAB308' } },
+  { keywords: ['نارنجی', 'orange'], color: { name: 'نارنجی', hex: '#EA580C' } },
+  { keywords: ['صورتی', 'pink'], color: { name: 'صورتی', hex: '#EC4899' } },
+  { keywords: ['بنفش', 'یاسی', 'purple'], color: { name: 'بنفش', hex: '#7C3AED' } },
+  { keywords: ['طوسی', 'خاکستری', 'دودی', 'gray', 'grey'], color: { name: 'خاکستری', hex: '#64748B' } },
+  { keywords: ['نقره‌ای', 'نقره ای', 'silver'], color: { name: 'نقره‌ای', hex: '#CBD5E1' } },
+  { keywords: ['طلایی', 'گلد', 'gold'], color: { name: 'طلایی', hex: '#D97706' } },
+  { keywords: ['کرم', 'بژ', 'beige'], color: { name: 'کرم', hex: '#E7D8C9' } },
+  { keywords: ['قهوه‌ای', 'قهوه ای', 'brown'], color: { name: 'قهوه‌ای', hex: '#78350F' } },
+];
+
+const CATEGORY_MAP: Array<{
+  id: Exclude<CategoryId, 'all'>;
+  label: string;
+  keywords: string[];
+}> = [
+  {
+    id: 'glass',
+    label: 'گلس و محافظ',
+    keywords: ['گلس', 'محافظ صفحه', 'محافظ لنز', 'لنز دوربین', 'پرایوسی', 'سرامیکی', 'glass', 'tempered'],
+  },
+  {
+    id: 'earbuds',
+    label: 'ایرپاد و صدا',
+    keywords: ['ایرپاد', 'هندزفری', 'هدفون', 'بادز', 'هدست', 'اسپیکر', 'airpods', 'earbuds', 'buds'],
+  },
+  {
+    id: 'storage',
+    label: 'حافظه و ذخیره‌سازی',
+    keywords: ['فلش', 'مموری', 'کارت حافظه', 'رم ریدر', 'هارد', 'ssd', 'microsd', 'sd card', 'flash'],
+  },
+  {
+    id: 'charger',
+    label: 'کابل و شارژر',
+    keywords: ['شارژر', 'کابل', 'آداپتور', 'کلگی', 'پاوربانک', 'مبدل', 'تبدیل', 'فست شارژ', 'تایپ سی', 'charger', 'cable', 'powerbank', 'type-c', 'usb-c'],
+  },
+  {
+    id: 'case',
+    label: 'قاب گوشی',
+    keywords: ['قاب', 'کاور', 'گارد', 'سیلیکونی', 'مگ‌سیف', 'مگ سیف', 'مگنتی', 'چرم', 'بامپر', 'case', 'cover', 'magsafe'],
+  },
+];
+
+function parseNumericPriceToken(rawNum: string, unit: string): number | null {
+  const cleaned = toEnglishDigits(rawNum).replace(/[,،\s_]/g, '').replace(/\//g, '.');
+  const num = Number.parseFloat(cleaned);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const u = unit.toLowerCase();
+  if (u.includes('میلیون') || u.includes('ملیون')) {
+    return Math.round(num * 1_000_000);
+  }
+  if (u.includes('هزار') || u === 'k') {
+    return Math.round(num * 1000);
+  }
+  // If user writes short like "450" with تومان, treat values < 5000 carefully? Keep exact unless explicit هزار
+  return Math.round(num);
+}
+
+function extractPrices(normalizedText: string): {
+  price: number | null;
+  originalPrice?: number;
+} {
+  let originalPrice: number | undefined;
+  let price: number | null = null;
+
+  // Look for explicit "قیمت قبل / قیمت اصلی"
+  const oldMatch =
+    /(?:قیمت\s*(?:قبل|قبلی|اصلی)|قبل\s*از\s*تخفیف)\s*[:：\-]?\s*([0-9][0-9.,،\s]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت)?/i.exec(
+      normalizedText
+    );
+  if (oldMatch) {
+    const val = parseNumericPriceToken(oldMatch[1], oldMatch[2] || '');
+    if (val && val >= 1000) originalPrice = val;
+  }
+
+  // Look for explicit "قیمت" line first
+  const priceLineRegex =
+    /(?:قیمت(?:\s*(?:فعلی|فروش|ویژه|با\s*تخفیف|همکار|تک))?|price)\s*[:：\-]?\s*([0-9][0-9.,،\s]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت)?/gi;
+  for (const m of normalizedText.matchAll(priceLineRegex)) {
+    const startIdx = m.index ?? 0;
+    const prefix = normalizedText.slice(Math.max(0, startIdx - 12), startIdx);
+    if (/قبل|اصلی/.test(prefix)) continue;
+    const val = parseNumericPriceToken(m[1], m[2] || '');
+    if (val && val >= 1000) {
+      price = val;
+      break;
+    }
+  }
+
+  // Fallback: any number followed by تومان / تومن / هزار / میلیون
+  if (!price) {
+    const fallbackMatch =
+      /([0-9][0-9.,،]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن)/i.exec(
+        normalizedText
+      );
+    if (fallbackMatch) {
+      const val = parseNumericPriceToken(fallbackMatch[1], fallbackMatch[2] || '');
+      if (val && val >= 1000) {
+        price = val;
+      }
+    }
+  }
+
+  if (originalPrice && price && originalPrice <= price) {
+    originalPrice = undefined;
+  }
+
+  return { price, originalPrice };
+}
+
+function extractCompatibleModels(normalizedText: string): string[] {
+  const models = new Set<string>();
+  const lower = normalizedText.toLowerCase();
+
+  // iPhone models
+  const iphoneRegex = /(?:آیفون|ايفون|iphone)\s*(1[1-7]|se)\s*(pro\s*max|پرو\s*مکس|پرومکس|pro|پرو|plus|پلاس|mini|مینی|air|ایر)?/gi;
+  for (const m of normalizedText.matchAll(iphoneRegex)) {
+    const num = m[1].toUpperCase();
+    const rawSuffix = (m[2] || '').trim().toLowerCase();
+    let suffix = '';
+    if (/max|مکس/.test(rawSuffix)) suffix = ' Pro Max';
+    else if (/pro|پرو/.test(rawSuffix)) suffix = ' Pro';
+    else if (/plus|پلاس/.test(rawSuffix)) suffix = ' Plus';
+    else if (/mini|مینی/.test(rawSuffix)) suffix = ' Mini';
+    else if (/air|ایر/.test(rawSuffix)) suffix = ' Air';
+    models.add(`آیفون ${num}${suffix}`);
+  }
+
+  // Samsung S / A / Note / Z series
+  const samsungSRegex = /(?:سامسونگ\s*)?\b(s2[1-5])\s*(ultra|اولترا|plus|پلاس|fe)?\b/gi;
+  for (const m of normalizedText.matchAll(samsungSRegex)) {
+    const series = m[1].toUpperCase();
+    const rawSuffix = (m[2] || '').toLowerCase();
+    let suffix = '';
+    if (/ultra|اولترا/.test(rawSuffix)) suffix = ' Ultra';
+    else if (/plus|پلاس/.test(rawSuffix)) suffix = ' Plus';
+    else if (/fe/.test(rawSuffix)) suffix = ' FE';
+    models.add(`سامسونگ ${series}${suffix}`);
+  }
+
+  const samsungARegex = /(?:سامسونگ\s*)?\b(a(?:0[5-6]|1[4-6]|2[4-6]|3[4-6]|5[4-6]))\b/gi;
+  for (const m of normalizedText.matchAll(samsungARegex)) {
+    models.add(`سامسونگ ${m[1].toUpperCase()}`);
+  }
+
+  // Xiaomi / Redmi / Poco
+  const redmiRegex = /(?:ردمی\s*نوت|redmi\s*note)\s*(1[1-4])\s*(pro\s*\+|pro\s*plus|pro|پرو)?/gi;
+  for (const m of normalizedText.matchAll(redmiRegex)) {
+    const rawSuffix = (m[2] || '').toLowerCase();
+    const suffix = /\+|plus/.test(rawSuffix)
+      ? ' Pro+'
+      : /pro|پرو/.test(rawSuffix)
+      ? ' Pro'
+      : '';
+    models.add(`شیائومی Note ${m[1]}${suffix}`);
+  }
+
+  const pocoRegex = /(?:پوکو|poco)\s*([xfm][4-7])\s*(pro|پرو)?/gi;
+  for (const m of normalizedText.matchAll(pocoRegex)) {
+    const suffix = m[2] ? ' Pro' : '';
+    models.add(`پوکو ${m[1].toUpperCase()}${suffix}`);
+  }
+
+  if (models.size === 0) {
+    if (lower.includes('آیفون') || lower.includes('iphone')) models.add('آیفون');
+    if (lower.includes('سامسونگ') || lower.includes('samsung')) models.add('سامسونگ');
+    if (lower.includes('شیائومی') || lower.includes('xiaomi')) models.add('شیائومی');
+  }
+
+  return models.size > 0 ? Array.from(models).slice(0, 8) : ['عمومی'];
+}
+
+function extractColors(normalizedText: string): ProductColor[] {
+  const found: ProductColor[] = [];
+  const usedNames = new Set<string>();
+  let remaining = normalizedText.toLowerCase();
+
+  for (const entry of COLOR_DICTIONARY) {
+    if (usedNames.has(entry.color.name)) continue;
+    const matchedKw = entry.keywords.find((kw) =>
+      remaining.includes(kw.toLowerCase())
+    );
+    if (matchedKw) {
+      usedNames.add(entry.color.name);
+      found.push(entry.color);
+      for (const kw of entry.keywords) {
+        remaining = remaining.split(kw.toLowerCase()).join(' ');
+      }
+      if (found.length >= 6) break;
+    }
+  }
+
+  return found.length > 0 ? found : [{ name: 'مشکی', hex: '#111827' }];
+}
+
+function extractCategory(normalizedText: string): {
+  id: Exclude<CategoryId, 'all'>;
+  label: string;
+} {
+  const lower = normalizedText.toLowerCase();
+  for (const cat of CATEGORY_MAP) {
+    if (cat.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
+      return { id: cat.id, label: cat.label };
+    }
+  }
+  return { id: 'case', label: 'قاب گوشی' };
+}
+
+function extractStock(normalizedText: string): number {
+  if (/ناموجود|تمام\s*شد|اتمام\s*موجودی/.test(normalizedText)) return 0;
+  const stockMatch = /موجودی\s*[:：\-]?\s*([0-9]+)/i.exec(normalizedText);
+  if (stockMatch) {
+    const val = Number.parseInt(stockMatch[1], 10);
+    if (Number.isFinite(val) && val >= 0) return Math.min(val, 9999);
+  }
+  return 5;
+}
+
+function cleanProductTitle(rawLine: string): string {
+  return rawLine
+    .replace(/^[\s\u200f\u200e•▪️▫️▪▫🔥✨⭐⚡✅✔☑📦🛒🎁💎📌📍\-–—_*>|#]+/gu, '')
+    .replace(/#\S+/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 140);
+}
+
+export function parseTelegramCaption(rawCaption: string): {
+  name: string;
+  price: number;
+  priceFound: boolean;
+  originalPrice?: number;
+  category: Exclude<CategoryId, 'all'>;
+  categoryLabel: string;
+  colors: ProductColor[];
+  compatibleModels: string[];
+  stock: number;
+  description: string;
+  features: string[];
+} {
+  const normalized = toEnglishDigits(String(rawCaption || '').trim());
+  const lines = normalized
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // Pick first meaningful line as title (skip pure hashtag or empty lines)
+  let name = '';
+  for (const line of lines) {
+    const candidate = cleanProductTitle(line);
+    if (candidate.length >= 2) {
+      name = candidate;
+      break;
+    }
+  }
+  if (!name) {
+    name = `محصول تلگرام ${new Date().toLocaleDateString('fa-IR')}`;
+  }
+
+  const { price, originalPrice } = extractPrices(normalized);
+  const category = extractCategory(normalized);
+  const colors = extractColors(normalized);
+  const compatibleModels = extractCompatibleModels(normalized);
+  const stock = extractStock(normalized);
+
+  // Extract bullet features
+  const features: string[] = [];
+  for (const line of lines.slice(1)) {
+    if (/^[•▪️▫️▪▫✅✔☑⭐\-–—*]\s*/u.test(line)) {
+      const cleaned = line
+        .replace(/^[•▪️▫️▪▫✅✔☑⭐\-–—*]+\s*/u, '')
+        .trim();
+      if (cleaned.length >= 3 && !/^(قیمت|موجودی|سفارش|ارسال|دایرکت|آیدی)/i.test(cleaned)) {
+        features.push(cleaned.slice(0, 140));
+      }
+      if (features.length >= 6) break;
+    }
+  }
+  if (features.length === 0) {
+    features.push('دریافت‌شده از کانال تلگرام کیس لاین');
+  }
+
+  const descriptionLines = lines
+    .slice(1)
+    .filter((l) => !/^@/.test(l) && !/^#/.test(l))
+    .slice(0, 8);
+  const description = (
+    descriptionLines.join('\n') || `${name} - موجود در فروشگاه کیس لاین`
+  ).slice(0, 900);
+
+  return {
+    name,
+    price: price ?? 1000,
+    priceFound: price !== null,
+    originalPrice,
+    category: category.id,
+    categoryLabel: category.label,
+    colors,
+    compatibleModels,
+    stock,
+    description,
+    features,
+  };
+}
+
+// ==========================================
+// Live Diagnostics Runner (3 Sequential Steps)
+// ==========================================
+
+export async function runTelegramDiagnostics(
+  overrideConfig?: Partial<TelegramBotConfig>
+): Promise<TelegramDiagnosticsResult> {
+  const db = await loadDb();
+  const effective: TelegramBotConfig = {
+    ...db.telegramBot,
+    ...overrideConfig,
+    botToken: (overrideConfig?.botToken ?? db.telegramBot.botToken ?? '').trim(),
+    channelId: normalizeChannelIdentifier(
+      overrideConfig?.channelId ?? db.telegramBot.channelId ?? ''
+    ),
+    proxyUrl: (overrideConfig?.proxyUrl ?? db.telegramBot.proxyUrl ?? '').trim(),
+    useDirectConnection:
+      overrideConfig?.useDirectConnection ?? db.telegramBot.useDirectConnection,
+  };
+
+  const checkedAt = new Date().toISOString();
+  const result: TelegramDiagnosticsResult = {
+    checkedAt,
+    proxy: {
+      ok: false,
+      pingMs: null,
+      message: 'بررسی انجام نشد.',
+      protocol: 'unknown',
+      xrayInstalled: false,
+    },
+    bot: {
+      ok: false,
+      name: null,
+      username: null,
+      message: 'به دلیل خطا در مرحله قبل، بررسی نشد.',
+    },
+    channel: {
+      ok: false,
+      title: null,
+      status: null,
+      message: 'به دلیل خطا در مراحل قبل، بررسی نشد.',
+    },
+  };
+
+  // Step 1: Proxy / Xray & Ping
+  const agentRes = await prepareAgent(effective, true);
+  result.proxy.protocol = agentRes.parsed.protocol;
+  result.proxy.xrayInstalled = agentRes.xrayInstalled;
+
+  if (agentRes.error) {
+    result.proxy.ok = false;
+    result.proxy.message = agentRes.error;
+    liveStatus.proxyOk = false;
+    liveStatus.proxyPingMs = null;
+    liveStatus.proxyMessage = agentRes.error;
+    liveStatus.xrayInstalled = agentRes.xrayInstalled;
+    liveStatus.lastCheckedAt = checkedAt;
+    await appendLog('error', `تست پروکسی ناموفق: ${agentRes.error}`, effective);
+    return result;
+  }
+
+  // Ping api.telegram.org through the isolated agent
+  let botUserId: number | null = null;
+  let proxyReachable = false;
+
+  try {
+    // If token exists, step 1 & step 2 can both benefit from getMe; otherwise ping HEAD/GET on api.telegram.org
+    if (effective.botToken) {
+      const { api, latencyMs } = await telegramApiCall<{
+        id: number;
+        first_name: string;
+        username?: string;
+      }>(effective.botToken, 'getMe', undefined, agentRes.agent, 12000);
+
+      proxyReachable = true;
+      result.proxy.ok = true;
+      result.proxy.pingMs = latencyMs;
+      result.proxy.message = effective.useDirectConnection
+        ? `اتصال مستقیم برقرار است (${latencyMs}ms)`
+        : `پروکسی ${agentRes.parsed.label} متصل است (${latencyMs}ms)`;
+
+      // Step 2: Bot Token validation from getMe response
+      if (api.ok && api.result) {
+        botUserId = api.result.id;
+        result.bot.ok = true;
+        result.bot.name = api.result.first_name;
+        result.bot.username = api.result.username || null;
+        result.bot.message = `ربات «${api.result.first_name}» (${
+          api.result.username ? `@${api.result.username}` : 'بدون یوزرنیم'
+        }) متصل است.`;
+      } else {
+        result.bot.ok = false;
+        result.bot.message =
+          api.error_code === 401
+            ? 'توکن ربات نامعتبر است (خطای 401 از تلگرام).'
+            : `پاسخ ناموفق تلگرام: ${maskSecrets(api.description || 'نامشخص', effective)}`;
+      }
+    } else {
+      // No bot token yet — test reachability to api.telegram.org root
+      const ping = await httpsJsonRequest<unknown>('/botinvalid/getMe', {
+        agent: agentRes.agent,
+        timeoutMs: 12000,
+      });
+      proxyReachable = true;
+      result.proxy.ok = true;
+      result.proxy.pingMs = ping.latencyMs;
+      result.proxy.message = effective.useDirectConnection
+        ? `اتصال مستقیم به تلگرام برقرار است (${ping.latencyMs}ms)`
+        : `پروکسی ${agentRes.parsed.label} متصل است (${ping.latencyMs}ms)`;
+      result.bot.ok = false;
+      result.bot.message = 'توکن ربات هنوز وارد نشده است.';
+    }
+  } catch (err) {
+    result.proxy.ok = false;
+    result.proxy.pingMs = null;
+    result.proxy.message = translateNetworkError(err, !effective.useDirectConnection);
+    result.bot.ok = false;
+    result.bot.message = 'بررسی توکن به دلیل قطع بودن اتصال ممکن نشد.';
+  }
+
+  // Update live status for step 1 & 2
+  liveStatus.proxyOk = result.proxy.ok;
+  liveStatus.proxyPingMs = result.proxy.pingMs;
+  liveStatus.proxyMessage = result.proxy.message;
+  liveStatus.xrayInstalled = agentRes.xrayInstalled;
+  liveStatus.botOk = result.bot.ok;
+  liveStatus.botName = result.bot.name;
+  liveStatus.botUsername = result.bot.username;
+  liveStatus.botMessage = result.bot.message;
+  liveStatus.lastCheckedAt = checkedAt;
+
+  // Step 3: Channel access & admin check
+  if (!proxyReachable || !result.bot.ok || !botUserId) {
+    liveStatus.channelOk = false;
+    liveStatus.channelTitle = null;
+    liveStatus.channelMessage = result.channel.message;
+    await appendLog(
+      'warning',
+      `نتیجه تست اتصال: پروکسی ${result.proxy.ok ? 'متصل' : 'قطع'} · ربات ${result.bot.ok ? 'معتبر' : 'نامعتبر'}`,
+      effective
+    );
+    return result;
+  }
+
+  if (!effective.channelId) {
+    result.channel.ok = false;
+    result.channel.message = 'آیدی یا یوزرنیم کانال هنوز وارد نشده است.';
+    liveStatus.channelOk = false;
+    liveStatus.channelTitle = null;
+    liveStatus.channelMessage = result.channel.message;
+    await appendLog('warning', 'تست اتصال موفق، اما آیدی کانال وارد نشده است.', effective);
+    return result;
+  }
+
+  try {
+    const chatRes = await telegramApiCall<{ id: number; title?: string }>(
+      effective.botToken,
+      'getChat',
+      { chat_id: effective.channelId },
+      agentRes.agent,
+      12000
+    );
+
+    if (!chatRes.api.ok || !chatRes.api.result) {
+      result.channel.ok = false;
+      result.channel.message =
+        chatRes.api.error_code === 400
+          ? 'کانال پیدا نشد. آیدی عددی (مثلاً -100...) یا یوزرنیم (@channel) را دقیق بررسی کنید.'
+          : chatRes.api.error_code === 403
+          ? 'ربات به این کانال دسترسی ندارد. ابتدا ربات را به کانال اضافه و ادمین کنید.'
+          : `خطا در بررسی کانال: ${maskSecrets(chatRes.api.description || 'نامشخص', effective)}`;
+    } else {
+      const chatTitle = chatRes.api.result.title || effective.channelId;
+      result.channel.title = chatTitle;
+
+      const memberRes = await telegramApiCall<{ status: string }>(
+        effective.botToken,
+        'getChatMember',
+        { chat_id: chatRes.api.result.id, user_id: botUserId },
+        agentRes.agent,
+        12000
+      );
+
+      if (!memberRes.api.ok || !memberRes.api.result) {
+        result.channel.ok = false;
+        result.channel.message = `کانال «${chatTitle}» پیدا شد، اما بررسی نقش ادمین ربات ممکن نشد: ${maskSecrets(
+          memberRes.api.description || 'خطای دسترسی',
+          effective
+        )}`;
+      } else {
+        const status = memberRes.api.result.status;
+        result.channel.status = status;
+        if (status === 'administrator' || status === 'creator') {
+          result.channel.ok = true;
+          result.channel.message = `ربات در کانال «${chatTitle}» ادمین است و آماده دریافت پست‌ها می‌باشد.`;
+        } else {
+          result.channel.ok = false;
+          result.channel.message = `ربات در کانال «${chatTitle}» ادمین نیست (نقش فعلی: ${status}). لطفاً دسترسی ادمین بدهید.`;
+        }
+      }
+    }
+  } catch (err) {
+    result.channel.ok = false;
+    result.channel.message = translateNetworkError(err, !effective.useDirectConnection);
+  }
+
+  liveStatus.channelOk = result.channel.ok;
+  liveStatus.channelTitle = result.channel.title;
+  liveStatus.channelMessage = result.channel.message;
+  liveStatus.lastCheckedAt = checkedAt;
+
+  await appendLog(
+    result.proxy.ok && result.bot.ok && result.channel.ok ? 'success' : 'warning',
+    `تست کامل اتصال انجام شد: پروکسی ${result.proxy.ok ? `متصل (${result.proxy.pingMs ?? '-'}ms)` : 'قطع'} · ربات ${
+      result.bot.ok ? `@${result.bot.username || 'ok'}` : 'نامعتبر'
+    } · کانال ${result.channel.ok ? 'ادمین' : 'عدم دسترسی'}`,
+    effective
+  );
+
+  return result;
+}
+
+// ==========================================
+// Post Downloading & Product Creation
+// ==========================================
+
+async function downloadTelegramPhoto(
+  fileId: string,
+  botToken: string,
+  agent: https.Agent | undefined
+): Promise<string | undefined> {
+  const fileInfo = await telegramApiCall<{ file_path?: string }>(
+    botToken,
+    'getFile',
+    { file_id: fileId },
+    agent,
+    15000
+  );
+  const filePath = fileInfo.api.result?.file_path;
+  if (!fileInfo.api.ok || !filePath) return undefined;
+
+  // Reject suspicious file paths strictly
+  if (filePath.includes('..') || filePath.startsWith('/')) return undefined;
+  const rawExt = path.extname(filePath).toLowerCase().replace('.', '') || 'jpg';
+  const safeExt =
+    rawExt === 'jpeg' ? 'jpg' : ['jpg', 'png', 'webp', 'gif'].includes(rawExt) ? rawExt : 'jpg';
+
+  const { buffer } = await httpsDownloadBuffer(
+    `/file/bot${encodeURIComponent(botToken.trim())}/${filePath
+      .split('/')
+      .map(encodeURIComponent)
+      .join('/')}`,
+    agent,
+    25000
+  );
+
+  return saveUploadedBuffer(buffer, safeExt, 'tg');
+}
+
+async function importChannelPostsAsProduct(
+  posts: TelegramChannelPost[],
+  config: TelegramBotConfig,
+  agent: https.Agent | undefined
+): Promise<void> {
+  if (posts.length === 0) return;
+  const sorted = [...posts].sort((a, b) => a.message_id - b.message_id);
+  const primaryPost = sorted.find((p) => (p.caption || p.text || '').trim()) || sorted[0];
+  const caption = (primaryPost.caption || primaryPost.text || '').trim();
+  const sourceId = `${primaryPost.chat.id}:${primaryPost.message_id}`;
+
+  // Avoid duplicate imports
+  const currentDb = await loadDb();
+  if (currentDb.products.some((p) => p.telegramSourceMessageId === sourceId)) {
+    return;
+  }
+
+  // Require at least one photo or caption
+  const photoFileIds: string[] = [];
+  for (const post of sorted) {
+    if (Array.isArray(post.photo) && post.photo.length > 0) {
+      const largest = post.photo[post.photo.length - 1];
+      if (largest?.file_id) photoFileIds.push(largest.file_id);
+    }
+  }
+  if (photoFileIds.length === 0 && !caption) return;
+
+  const savedImageUrls: string[] = [];
+  for (const fileId of photoFileIds.slice(0, 8)) {
+    try {
+      const savedUrl = await downloadTelegramPhoto(fileId, config.botToken, agent);
+      if (savedUrl) savedImageUrls.push(savedUrl);
+    } catch (err) {
+      await appendLog(
+        'warning',
+        `خطا در دانلود یکی از عکس‌های پست #${primaryPost.message_id}: ${
+          err instanceof Error ? err.message : 'نامشخص'
+        }`,
+        config
+      );
+    }
+  }
+
+  const parsed = parseTelegramCaption(caption);
+  // Safety: if price wasn't found in caption, save as draft so admin verifies before live publishing
+  const effectiveStatus = !parsed.priceFound ? 'draft' : config.publishMode;
+
+  const newProduct: Product = {
+    id: `tg-${primaryPost.message_id}-${randomBytes(3).toString('hex')}`,
+    name: parsed.name,
+    category: parsed.category,
+    categoryLabel: parsed.categoryLabel,
+    price: parsed.price,
+    originalPrice: parsed.originalPrice,
+    description: parsed.description,
+    features: parsed.features,
+    stock: parsed.stock,
+    colors: parsed.colors,
+    compatibleModels: parsed.compatibleModels,
+    createdAt: Date.now(),
+    imageUrl: savedImageUrls[0],
+    galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
+    status: effectiveStatus,
+    telegramSourceMessageId: sourceId,
+  };
+
+  await mutateDb((db) => {
+    if (db.products.some((p) => p.telegramSourceMessageId === sourceId)) {
+      return;
+    }
+    db.products.unshift(newProduct);
+  });
+
+  if (!parsed.priceFound) {
+    await appendLog(
+      'warning',
+      `محصول «${newProduct.name}» از پست #${primaryPost.message_id} با ${savedImageUrls.length} عکس به‌صورت پیش‌نویس ثبت شد (قیمت در کپشن پیدا نشد).`,
+      config
+    );
+  } else {
+    await appendLog(
+      'success',
+      `محصول «${newProduct.name}» (${newProduct.price.toLocaleString('fa-IR')} تومان · ${
+        savedImageUrls.length
+      } عکس) به‌صورت «${
+        effectiveStatus === 'published' ? 'منتشرشده' : 'پیش‌نویس'
+      }» ثبت شد.`,
+      config
+    );
+  }
+}
+
+function enqueueChannelPost(
+  post: TelegramChannelPost,
+  config: TelegramBotConfig,
+  agent: https.Agent | undefined
+): void {
+  if (post.media_group_id) {
+    const key = `${post.chat.id}:${post.media_group_id}`;
+    const existing = pendingAlbums.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.posts.push(post);
+      existing.timer = setTimeout(() => {
+        pendingAlbums.delete(key);
+        importChannelPostsAsProduct(existing.posts, existing.configSnapshot, agent).catch(
+          (err) => {
+            void appendLog(
+              'error',
+              `خطا در ثبت آلبوم تلگرام: ${err instanceof Error ? err.message : 'نامشخص'}`,
+              config
+            );
+          }
+        );
+      }, ALBUM_FLUSH_DELAY_MS);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const entry = pendingAlbums.get(key);
+      if (!entry) return;
+      pendingAlbums.delete(key);
+      importChannelPostsAsProduct(entry.posts, entry.configSnapshot, agent).catch((err) => {
+        void appendLog(
+          'error',
+          `خطا در ثبت آلبوم تلگرام: ${err instanceof Error ? err.message : 'نامشخص'}`,
+          config
+        );
+      });
+    }, ALBUM_FLUSH_DELAY_MS);
+    pendingAlbums.set(key, {
+      timer,
+      posts: [post],
+      configSnapshot: { ...config },
+    });
+    return;
+  }
+
+  importChannelPostsAsProduct([post], config, agent).catch((err) => {
+    void appendLog(
+      'error',
+      `خطا در ثبت پست #${post.message_id}: ${err instanceof Error ? err.message : 'نامشخص'}`,
+      config
+    );
+  });
+}
+
+// ==========================================
+// Background Polling Loop Management
+// ==========================================
+
+function clearPendingAlbums(): void {
+  for (const [, entry] of pendingAlbums.entries()) {
+    clearTimeout(entry.timer);
+  }
+  pendingAlbums.clear();
+}
+
+export async function stopTelegramBot(): Promise<void> {
+  pollingGeneration += 1;
+  pollingActive = false;
+  liveStatus.pollingActive = false;
+  if (pollingTimer) {
+    clearTimeout(pollingTimer);
+    pollingTimer = null;
+  }
+  if (currentAbortController) {
+    currentAbortController.abort();
+    currentAbortController = null;
+  }
+  clearPendingAlbums();
+  await stopXrayProcess();
+}
+
+export async function restartTelegramBot(): Promise<void> {
+  await stopTelegramBot();
+  const db = await loadDb();
+  const config = db.telegramBot;
+  await findXrayBinary();
+
+  if (!config.enabled) {
+    await appendLog('info', 'دریافت خودکار پست‌های تلگرام غیرفعال است.');
+    return;
+  }
+
+  if (!config.botToken.trim()) {
+    liveStatus.botOk = false;
+    liveStatus.botMessage = 'توکن ربات وارد نشده است.';
+    await appendLog('warning', 'ربات فعال شد اما توکن ربات وارد نشده است.');
+    return;
+  }
+
+  const agentRes = await prepareAgent(config, true);
+  if (agentRes.error) {
+    liveStatus.proxyOk = false;
+    liveStatus.proxyMessage = agentRes.error;
+    liveStatus.xrayInstalled = agentRes.xrayInstalled;
+    await appendLog('error', `راه‌اندازی ربات متوقف شد: ${agentRes.error}`, config);
+    return;
+  }
+
+  liveStatus.xrayInstalled = agentRes.xrayInstalled;
+  const gen = pollingGeneration;
+  pollingActive = true;
+  liveStatus.pollingActive = true;
+
+  await appendLog(
+    'info',
+    `ربات تلگرام راه‌اندازی شد (${
+      config.useDirectConnection ? 'اتصال مستقیم' : agentRes.parsed.label
+    }). در انتظار پست‌های جدید کانال...`,
+    config
+  );
+
+  const pollLoop = async (errorStreak = 0): Promise<void> => {
+    if (gen !== pollingGeneration || !pollingActive) return;
+
+    const latestDb = await loadDb();
+    const latestConfig = latestDb.telegramBot;
+    if (!latestConfig.enabled || !latestConfig.botToken.trim()) {
+      pollingActive = false;
+      liveStatus.pollingActive = false;
+      return;
+    }
+
+    const controller = new AbortController();
+    currentAbortController = controller;
+
+    try {
+      const { api, latencyMs } = await telegramApiCall<TelegramUpdate[]>(
+        latestConfig.botToken,
+        'getUpdates',
+        {
+          offset: latestConfig.lastUpdateId > 0 ? latestConfig.lastUpdateId + 1 : undefined,
+          timeout: 18,
+          allowed_updates: ['channel_post'],
+        },
+        agentRes.agent,
+        28000,
+        controller.signal
+      );
+
+      if (gen !== pollingGeneration) return;
+
+      if (!api.ok) {
+        liveStatus.botOk = api.error_code === 401 ? false : liveStatus.botOk;
+        liveStatus.botMessage =
+          api.error_code === 401
+            ? 'توکن ربات نامعتبر است (خطای 401).'
+            : maskSecrets(api.description || 'خطا در دریافت آپدیت‌ها', latestConfig);
+        if (errorStreak === 0) {
+          await appendLog(
+            'error',
+            `خطای Polling تلگرام: ${liveStatus.botMessage}`,
+            latestConfig
+          );
+        }
+        const delayMs = api.error_code === 401 ? 30000 : Math.min(30000, 4000 * (errorStreak + 1));
+        pollingTimer = setTimeout(() => void pollLoop(errorStreak + 1), delayMs);
+        return;
+      }
+
+      liveStatus.proxyOk = true;
+      liveStatus.proxyPingMs = latencyMs;
+      liveStatus.botOk = true;
+
+      const updates = Array.isArray(api.result) ? api.result : [];
+      if (updates.length > 0) {
+        let maxUpdateId = latestConfig.lastUpdateId;
+        for (const upd of updates) {
+          if (upd.update_id > maxUpdateId) maxUpdateId = upd.update_id;
+          const post = upd.channel_post;
+          if (!post) continue;
+          if (!doesPostMatchChannel(post, latestConfig.channelId)) continue;
+          enqueueChannelPost(post, latestConfig, agentRes.agent);
+        }
+        if (maxUpdateId > latestConfig.lastUpdateId) {
+          await mutateDb((dbDraft) => {
+            dbDraft.telegramBot.lastUpdateId = maxUpdateId;
+          });
+        }
+      }
+
+      pollingTimer = setTimeout(() => void pollLoop(0), 600);
+    } catch (err) {
+      if (gen !== pollingGeneration) return;
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'ABORT_ERR') return;
+
+      const friendly = translateNetworkError(err, !latestConfig.useDirectConnection);
+      liveStatus.proxyOk = false;
+      liveStatus.proxyMessage = friendly;
+      if (errorStreak === 0 || errorStreak % 5 === 0) {
+        await appendLog('error', `اختلال در اتصال ربات: ${friendly}`, latestConfig);
+      }
+      const backoffMs = Math.min(30000, 5000 * (errorStreak + 1));
+      pollingTimer = setTimeout(() => void pollLoop(errorStreak + 1), backoffMs);
+    }
+  };
+
+  void pollLoop(0);
+}

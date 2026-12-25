@@ -55,6 +55,8 @@ export interface Product {
   metaTitle?: string;
   metaDescription?: string;
   slug?: string;
+  status?: 'published' | 'draft';
+  telegramSourceMessageId?: string;
 }
 
 export interface CartItem {
@@ -254,3 +256,93 @@ export interface StoreBackupPayload {
   stockAlerts: StockAlert[];
   wishlistIds: string[];
 }
+
+export type TelegramPublishMode = 'published' | 'draft';
+
+export type TelegramProxyProtocol =
+  | 'direct'
+  | 'socks5'
+  | 'socks5h'
+  | 'http'
+  | 'https'
+  | 'vless'
+  | 'vmess'
+  | 'trojan'
+  | 'unknown';
+
+export type TelegramLogLevel = 'info' | 'success' | 'warning' | 'error';
+
+export interface TelegramActivityLog {
+  id: string;
+  timestamp: string;
+  level: TelegramLogLevel;
+  message: string;
+}
+
+export interface TelegramBotConfig {
+  botToken: string;
+  channelId: string;
+  enabled: boolean;
+  publishMode: TelegramPublishMode;
+  proxyUrl: string;
+  useDirectConnection: boolean;
+  lastUpdateId: number;
+}
+
+export interface ParsedProxyInfo {
+  protocol: TelegramProxyProtocol;
+  host: string;
+  port: number | null;
+  valid: boolean;
+  label: string;
+  needsXray: boolean;
+  error?: string;
+}
+
+export interface TelegramLiveStatus {
+  proxyOk: boolean | null;
+  proxyPingMs: number | null;
+  proxyMessage: string;
+  xrayInstalled: boolean;
+  xrayRunning: boolean;
+  botOk: boolean | null;
+  botName: string | null;
+  botUsername: string | null;
+  botMessage: string;
+  channelOk: boolean | null;
+  channelTitle: string | null;
+  channelMessage: string;
+  pollingActive: boolean;
+  lastCheckedAt: string | null;
+}
+
+export interface TelegramDiagnosticsResult {
+  checkedAt: string;
+  proxy: {
+    ok: boolean;
+    pingMs: number | null;
+    message: string;
+    protocol: TelegramProxyProtocol;
+    xrayInstalled: boolean;
+  };
+  bot: {
+    ok: boolean;
+    name: string | null;
+    username: string | null;
+    message: string;
+  };
+  channel: {
+    ok: boolean;
+    title: string | null;
+    status: string | null;
+    message: string;
+  };
+}
+
+export interface TelegramAdminPayload {
+  config: TelegramBotConfig;
+  parsedProxy: ParsedProxyInfo;
+  status: TelegramLiveStatus;
+  logs: TelegramActivityLog[];
+}
+

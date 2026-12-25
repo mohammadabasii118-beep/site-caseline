@@ -18,6 +18,12 @@ import type {
   ShippingSettings,
   StockAlert,
   StoreBackupPayload,
+  ParsedProxyInfo,
+  TelegramActivityLog,
+  TelegramAdminPayload,
+  TelegramBotConfig,
+  TelegramDiagnosticsResult,
+  TelegramLiveStatus,
 } from '../types/store';
 
 export interface PublicUserAccount {
@@ -516,5 +522,58 @@ export const adminApi = {
       { method: 'POST', body: JSON.stringify({ payload }) },
       'admin'
     );
+  },
+
+  getTelegramConfig(): Promise<TelegramAdminPayload> {
+    return apiRequest('/api/admin/telegram/config', {}, 'admin');
+  },
+
+  saveTelegramConfig(
+    config: Omit<TelegramBotConfig, 'lastUpdateId'>
+  ): Promise<TelegramAdminPayload> {
+    return apiRequest(
+      '/api/admin/telegram/config',
+      { method: 'PUT', body: JSON.stringify(config) },
+      'admin'
+    );
+  },
+
+  parseTelegramProxy(
+    proxyUrl: string,
+    useDirectConnection: boolean
+  ): Promise<{ parsedProxy: ParsedProxyInfo }> {
+    return apiRequest(
+      '/api/admin/telegram/parse-proxy',
+      {
+        method: 'POST',
+        body: JSON.stringify({ proxyUrl, useDirectConnection }),
+      },
+      'admin'
+    );
+  },
+
+  runTelegramDiagnostics(payload?: {
+    botToken?: string;
+    channelId?: string;
+    proxyUrl?: string;
+    useDirectConnection?: boolean;
+  }): Promise<{
+    diagnostics: TelegramDiagnosticsResult;
+    status: TelegramLiveStatus;
+    logs: TelegramActivityLog[];
+  }> {
+    return apiRequest(
+      '/api/admin/telegram/diagnostics',
+      { method: 'POST', body: JSON.stringify(payload || {}) },
+      'admin'
+    );
+  },
+
+  restartTelegramBot(): Promise<TelegramAdminPayload> {
+    return apiRequest('/api/admin/telegram/restart', { method: 'POST' }, 'admin');
+  },
+
+  clearTelegramLogs(): Promise<{ logs: TelegramActivityLog[] }> {
+    return apiRequest('/api/admin/telegram/logs', { method: 'DELETE' }, 'admin');
   },
 };

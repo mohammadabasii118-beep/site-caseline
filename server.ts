@@ -48,6 +48,14 @@ import {
   verifySecret,
   type ServerDatabaseSchema,
 } from './server/storeDb.ts';
+import {
+  clearTelegramLogs,
+  getLiveStatusSnapshot,
+  parseProxyUrl,
+  restartTelegramBot,
+  runTelegramDiagnostics,
+  stopTelegramBot,
+} from './server/telegramBot.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -1239,6 +1247,106 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
   res.json(restored);
 });
 
+// ========================
+// Admin Telegram Bot & Proxy/V2Ray API
+// ========================
+
+app.get('/api/admin/telegram/config', requireAdmin, async (_req, res) => {
+  const db = await loadDb();
+  const parsedProxy = parseProxyUrl(
+    db.telegramBot.proxyUrl,
+    db.telegramBot.useDirectConnection
+  );
+  res.json({
+    config: db.telegramBot,
+    parsedProxy,
+    status: getLiveStatusSnapshot(),
+    logs: (db.telegramLogs || []).slice(0, 10),
+  });
+});
+
+app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
+  const raw = req.body || {};
+  const botToken = typeof raw.botToken === 'string' ? raw.botToken.trim().slice(0, 220) : '';
+  const channelId = typeof raw.channelId === 'string' ? raw.channelId.trim().slice(0, 120) : '';
+  const enabled = Boolean(raw.enabled);
+  const publishMode = raw.publishMode === 'published' ? 'published' : 'draft';
+  const proxyUrl = typeof raw.proxyUrl === 'string' ? raw.proxyUrl.trim().slice(0, 2048) : '';
+  const useDirectConnection = Boolean(raw.useDirectConnection);
+
+  const saved = await mutateDb((db) => {
+    db.telegramBot = {
+      ...db.telegramBot,
+      botToken,
+      channelId,
+      enabled,
+      publishMode,
+      proxyUrl,
+      useDirectConnection,
+    };
+    return db.telegramBot;
+  });
+
+  await restartTelegramBot();
+  const latestDb = await loadDb();
+  res.json({
+    config: saved,
+    parsedProxy: parseProxyUrl(saved.proxyUrl, saved.useDirectConnection),
+    status: getLiveStatusSnapshot(),
+    logs: (latestDb.telegramLogs || []).slice(0, 10),
+  });
+});
+
+app.post('/api/admin/telegram/parse-proxy', requireAdmin, (req, res) => {
+  const proxyUrl = typeof req.body?.proxyUrl === 'string' ? req.body.proxyUrl : '';
+  const useDirectConnection = Boolean(req.body?.useDirectConnection);
+  res.json({
+    parsedProxy: parseProxyUrl(proxyUrl, useDirectConnection),
+  });
+});
+
+app.post('/api/admin/telegram/diagnostics', requireAdmin, async (req, res) => {
+  const raw = req.body && typeof req.body === 'object' ? req.body : undefined;
+  const override = raw
+    ? {
+        botToken: typeof raw.botToken === 'string' ? raw.botToken : undefined,
+        channelId: typeof raw.channelId === 'string' ? raw.channelId : undefined,
+        proxyUrl: typeof raw.proxyUrl === 'string' ? raw.proxyUrl : undefined,
+        useDirectConnection:
+          typeof raw.useDirectConnection === 'boolean'
+            ? raw.useDirectConnection
+            : undefined,
+      }
+    : undefined;
+
+  const diagnostics = await runTelegramDiagnostics(override);
+  const latestDb = await loadDb();
+  res.json({
+    diagnostics,
+    status: getLiveStatusSnapshot(),
+    logs: (latestDb.telegramLogs || []).slice(0, 10),
+  });
+});
+
+app.post('/api/admin/telegram/restart', requireAdmin, async (_req, res) => {
+  await restartTelegramBot();
+  const latestDb = await loadDb();
+  res.json({
+    config: latestDb.telegramBot,
+    parsedProxy: parseProxyUrl(
+      latestDb.telegramBot.proxyUrl,
+      latestDb.telegramBot.useDirectConnection
+    ),
+    status: getLiveStatusSnapshot(),
+    logs: (latestDb.telegramLogs || []).slice(0, 10),
+  });
+});
+
+app.delete('/api/admin/telegram/logs', requireAdmin, async (_req, res) => {
+  const logs = await clearTelegramLogs();
+  res.json({ logs });
+});
+
 // Unknown API route handler
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'مسیر API یافت نشد.' });
@@ -1246,7 +1354,7 @@ app.use('/api', (_req, res) => {
 
 async function startServer(): Promise<void> {
   // Ensure database file is created on first boot
-  await loadDb();
+  const db = await loadDb();
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1271,8 +1379,19 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CaseLine server listening on http://0.0.0.0:${PORT}`);
+    if (db.telegramBot.enabled && db.telegramBot.botToken) {
+      void restartTelegramBot();
+    }
   });
 }
+
+const handleShutdown = () => {
+  void stopTelegramBot().finally(() => {
+    process.exit(0);
+  });
+};
+process.once('SIGINT', handleShutdown);
+process.once('SIGTERM', handleShutdown);
 
 startServer().catch((err) => {
   console.error('Failed to start CaseLine server:', err);

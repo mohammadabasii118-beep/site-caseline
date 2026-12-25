@@ -375,6 +375,8 @@ export function AdminProductForm({
       metaTitle: metaTitle.trim() || undefined,
       metaDescription: metaDescription.trim() || undefined,
       slug: slug.trim() ? normalizeSlug(slug) || undefined : undefined,
+      status: initialProduct?.status,
+      telegramSourceMessageId: initialProduct?.telegramSourceMessageId,
     };
 
     onSave(productPayload);

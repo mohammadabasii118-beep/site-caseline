@@ -47,6 +47,8 @@ import type {
   ShippingSettings,
   StockAlert,
   StoreBackupPayload,
+  TelegramActivityLog,
+  TelegramBotConfig,
   UserAccount,
 } from '../src/types/store.ts';
 import { getVariantStockKey } from '../src/utils/productHelpers.ts';
@@ -80,11 +82,23 @@ export interface ServerDatabaseSchema {
   gatewayConfigs: GatewayConfigsMap;
   reviews: ProductReview[];
   stockAlerts: StockAlert[];
+  telegramBot: TelegramBotConfig;
+  telegramLogs: TelegramActivityLog[];
 }
+
+export const DEFAULT_TELEGRAM_BOT_CONFIG: TelegramBotConfig = {
+  botToken: '',
+  channelId: '',
+  enabled: false,
+  publishMode: 'draft',
+  proxyUrl: '',
+  useDirectConnection: false,
+  lastUpdateId: 0,
+};
 
 export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.resolve(DATA_DIR, 'caseline-db.json');
 const DB_TEMP_FILE = path.resolve(DATA_DIR, 'caseline-db.json.tmp');
 export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
@@ -92,7 +106,7 @@ const RECEIPTS_DIR = path.resolve(UPLOADS_DIR, 'receipts');
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB per image
 
 // Ensure resolved database paths stay strictly inside data/
-function assertSafeDataPath(target: string): void {
+export function assertSafeDataPath(target: string): void {
   const resolved = path.resolve(target);
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     throw new Error('مسیر فایل پایگاه داده معتبر نیست.');
@@ -150,6 +164,25 @@ export async function saveImageIfBase64(
 
   await fs.writeFile(fullPath, buffer, { mode: 0o644 });
   return scope === 'receipt' ? `/uploads/receipts/${filename}` : `/uploads/${filename}`;
+}
+
+export async function saveUploadedBuffer(
+  buffer: Buffer,
+  rawExt: string,
+  prefix = 'tg'
+): Promise<string | undefined> {
+  const normalizedExt = MIME_EXT_MAP[rawExt.toLowerCase().replace(/^\./, '')];
+  if (!normalizedExt) return undefined;
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    return undefined;
+  }
+  const safePrefix = prefix.replace(/[^a-z0-9_-]/gi, '').slice(0, 12) || 'img';
+  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+  const filename = `${safePrefix}-${Date.now()}-${randomBytes(6).toString('hex')}.${normalizedExt}`;
+  const fullPath = path.resolve(UPLOADS_DIR, filename);
+  assertSafeUploadPath(fullPath, UPLOADS_DIR);
+  await fs.writeFile(fullPath, buffer, { mode: 0o644 });
+  return `/uploads/${filename}`;
 }
 
 export async function externalizeProductImages(product: Product): Promise<Product> {
@@ -324,6 +357,8 @@ function createInitialDb(): ServerDatabaseSchema {
     gatewayConfigs: structuredClone(DEFAULT_GATEWAY_CONFIGS),
     reviews: [],
     stockAlerts: [],
+    telegramBot: { ...DEFAULT_TELEGRAM_BOT_CONFIG },
+    telegramLogs: [],
   };
 }
 
@@ -401,6 +436,46 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
           : base.gatewayConfigs,
       reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
       stockAlerts: Array.isArray(parsed.stockAlerts) ? parsed.stockAlerts : [],
+      telegramBot:
+        parsed.telegramBot && typeof parsed.telegramBot === 'object'
+          ? {
+              botToken:
+                typeof parsed.telegramBot.botToken === 'string'
+                  ? parsed.telegramBot.botToken.trim()
+                  : '',
+              channelId:
+                typeof parsed.telegramBot.channelId === 'string'
+                  ? parsed.telegramBot.channelId.trim()
+                  : '',
+              enabled: Boolean(parsed.telegramBot.enabled),
+              publishMode:
+                parsed.telegramBot.publishMode === 'published'
+                  ? 'published'
+                  : 'draft',
+              proxyUrl:
+                typeof parsed.telegramBot.proxyUrl === 'string'
+                  ? parsed.telegramBot.proxyUrl.trim()
+                  : '',
+              useDirectConnection: Boolean(parsed.telegramBot.useDirectConnection),
+              lastUpdateId:
+                typeof parsed.telegramBot.lastUpdateId === 'number' &&
+                Number.isFinite(parsed.telegramBot.lastUpdateId) &&
+                parsed.telegramBot.lastUpdateId >= 0
+                  ? Math.floor(parsed.telegramBot.lastUpdateId)
+                  : 0,
+            }
+          : { ...DEFAULT_TELEGRAM_BOT_CONFIG },
+      telegramLogs: Array.isArray(parsed.telegramLogs)
+        ? parsed.telegramLogs
+            .filter(
+              (l): l is TelegramActivityLog =>
+                Boolean(l) &&
+                typeof l.id === 'string' &&
+                typeof l.timestamp === 'string' &&
+                typeof l.message === 'string'
+            )
+            .slice(0, 30)
+        : [],
     };
     if (dbCache.enabledPaymentIds.length === 0) {
       dbCache.enabledPaymentIds = structuredClone(DEFAULT_ENABLED_PAYMENT_IDS);
@@ -442,7 +517,7 @@ export function mutateDb<T>(
 
 export function getPublicStoreSnapshot(db: ServerDatabaseSchema) {
   return {
-    products: db.products,
+    products: db.products.filter((p) => p.status !== 'draft'),
     categories: db.categories,
     enabledPaymentIds: db.enabledPaymentIds,
     cardToCardInfo: db.cardToCardInfo,
@@ -626,6 +701,12 @@ export function sanitizeProductInput(raw: unknown): Product | null {
     slug:
       typeof p.slug === 'string' && p.slug.trim()
         ? p.slug.trim().slice(0, 120)
+        : undefined,
+    status: p.status === 'draft' ? 'draft' : 'published',
+    telegramSourceMessageId:
+      typeof p.telegramSourceMessageId === 'string' &&
+      p.telegramSourceMessageId.trim()
+        ? p.telegramSourceMessageId.trim().slice(0, 80)
         : undefined,
   };
 }

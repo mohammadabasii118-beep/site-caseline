@@ -19,12 +19,14 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Send,
   Settings,
   SlidersHorizontal,
   Tag,
   Trash2,
   Truck,
   X,
+  Check,
 } from 'lucide-react';
 import { formatOrderDateFa } from '../../data/discounts';
 import { PAYMENT_METHODS } from '../../data/paymentMethods';
@@ -63,6 +65,7 @@ import { AdminProductForm } from './AdminProductForm';
 import { AdminReviewsAlertsManager } from './AdminReviewsAlertsManager';
 import { AdminShippingManager } from './AdminShippingManager';
 import { AdminStoreTools } from './AdminStoreTools';
+import { AdminTelegramBotManager } from './AdminTelegramBotManager';
 import { InvoicePrintModal } from './InvoicePrintModal';
 
 type AdminTab =
@@ -76,6 +79,7 @@ type AdminTab =
   | 'gateways'
   | 'footer'
   | 'tools'
+  | 'telegram'
   | 'settings';
 
 const ORDER_STATUS_OPTIONS: OrderStatus[] = [
@@ -589,6 +593,7 @@ export function AdminPanel({
     { id: 'gateways', label: 'مدیریت درگاه‌ها', Icon: CreditCard },
     { id: 'footer', label: 'فوتر و تماس', Icon: LayoutTemplate },
     { id: 'tools', label: 'بنر و ابزارها', Icon: SlidersHorizontal },
+    { id: 'telegram', label: 'ربات تلگرام', Icon: Send },
     { id: 'settings', label: 'تنظیمات پنل', Icon: Settings },
   ];
 
@@ -948,9 +953,16 @@ export function AdminPanel({
                                         <ProductVisual product={product} />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="font-semibold text-slate-900 line-clamp-1">
-                                          {product.name}
-                                        </p>
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <p className="font-semibold text-slate-900 line-clamp-1">
+                                            {product.name}
+                                          </p>
+                                          {product.status === 'draft' && (
+                                            <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                              پیش‌نویس
+                                            </span>
+                                          )}
+                                        </div>
                                         <p className="text-xs text-slate-400 line-clamp-1">
                                           {product.compatibleModels.join('، ')}
                                         </p>
@@ -1020,6 +1032,22 @@ export function AdminPanel({
                                       </div>
                                     ) : (
                                       <div className="flex items-center justify-end gap-1.5">
+                                        {product.status === 'draft' && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onSaveProduct({
+                                                ...product,
+                                                status: 'published',
+                                              })
+                                            }
+                                            title="انتشار در فروشگاه"
+                                            className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Check className="w-3.5 h-3.5" />
+                                            <span>انتشار</span>
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -1061,9 +1089,16 @@ export function AdminPanel({
                                   <ProductVisual product={product} />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-semibold text-slate-900 truncate">
-                                    {product.name}
-                                  </p>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="text-sm font-semibold text-slate-900 truncate">
+                                      {product.name}
+                                    </p>
+                                    {product.status === 'draft' && (
+                                      <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                        پیش‌نویس
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-xs text-slate-500">
                                     {product.categoryLabel} ·{' '}
                                     <span className="tabular-nums">
@@ -1101,6 +1136,21 @@ export function AdminPanel({
                                   </div>
                                 ) : (
                                   <div className="flex items-center gap-1.5">
+                                    {product.status === 'draft' && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onSaveProduct({
+                                            ...product,
+                                            status: 'published',
+                                          })
+                                        }
+                                        className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>انتشار</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => setEditingProduct(product)}
@@ -1489,6 +1539,11 @@ export function AdminPanel({
                 onExportBackup={onExportBackup}
                 onRestoreBackup={onRestoreBackup}
               />
+            )}
+
+            {/* TAB: TELEGRAM BOT & PROXY */}
+            {activeTab === 'telegram' && (
+              <AdminTelegramBotManager onRefreshStoreProducts={onAuthenticated} />
             )}
 
             {/* TAB 4: SETTINGS */}
