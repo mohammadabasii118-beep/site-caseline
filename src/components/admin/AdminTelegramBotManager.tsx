@@ -384,6 +384,12 @@ export function AdminTelegramBotManager({
         proxyUrl: proxyUrl.trim(),
         useDirectConnection,
       });
+      setBotToken(data.config.botToken || '');
+      setChannelId(data.config.channelId || '');
+      setEnabled(Boolean(data.config.enabled));
+      setPublishMode(data.config.publishMode === 'published' ? 'published' : 'draft');
+      setProxyUrl(data.config.proxyUrl || '');
+      setUseDirectConnection(Boolean(data.config.useDirectConnection));
       setStatus(data.status);
       setLogs(data.logs || []);
       setFeedback({

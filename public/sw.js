@@ -1,4 +1,4 @@
-const CACHE_NAME = 'caseline-pwa-v1';
+const CACHE_NAME = 'caseline-pwa-v2';
 const CORE_ASSETS = [
   '/',
   '/manifest.json',
@@ -43,6 +43,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // NEVER cache dynamic API, admin, auth, or data endpoints
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/data/') ||
+    url.pathname === '/sw.js'
+  ) {
+    return;
+  }
+
   // Network-first for HTML navigation requests so deploys appear immediately
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -61,7 +70,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets
+  // Cache-first only for static hashed/immutable assets & uploaded images
+  const isStaticAsset =
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/uploads/') ||
+    CORE_ASSETS.includes(url.pathname) ||
+    /\.(?:js|css|png|jpg|jpeg|webp|gif|svg|ico|woff2?)$/i.test(url.pathname);
+
+  if (!isStaticAsset) {
+    return;
+  }
+
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;

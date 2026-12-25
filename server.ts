@@ -400,6 +400,14 @@ app.use(
   })
 );
 
+// Prevent browsers/proxies/service workers from caching any dynamic API response
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
 // Health check
 app.get('/api/health', async (_req, res) => {
   const db = await loadDb();

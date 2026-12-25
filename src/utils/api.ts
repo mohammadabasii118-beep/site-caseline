@@ -108,6 +108,7 @@ async function apiRequest<T>(
     ...options,
     headers,
     credentials: 'same-origin',
+    cache: 'no-store',
   });
   const text = await response.text();
   let data: unknown = null;
