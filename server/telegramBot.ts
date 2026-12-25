@@ -1182,10 +1182,23 @@ const CATEGORY_MAP: Array<{
   },
 ];
 
-function parseNumericPriceToken(rawNum: string, unit: string): number | null {
-  const cleaned = toEnglishDigits(rawNum).replace(/[,،\s_]/g, '').replace(/\//g, '.');
+function parseNumericPriceToken(
+  rawNum: string,
+  unit: string,
+  allowShorthandThousand = false
+): number | null {
+  const normalizedRaw = toEnglishDigits(rawNum).trim().replace(/\s+/g, '');
+  if (!normalizedRaw) return null;
+
+  // Handle Iranian dot/comma thousand separators like 798.000 or 1,250,000
+  const isGroupedThousands = /^\d{1,3}(?:[.,،_]\d{3})+$/.test(normalizedRaw);
+  const cleaned = isGroupedThousands
+    ? normalizedRaw.replace(/[.,،_]/g, '')
+    : normalizedRaw.replace(/[,،_]/g, '').replace(/\//g, '.');
+
   const num = Number.parseFloat(cleaned);
   if (!Number.isFinite(num) || num <= 0) return null;
+
   const u = unit.toLowerCase();
   if (u.includes('میلیون') || u.includes('ملیون')) {
     return Math.round(num * 1_000_000);
@@ -1193,7 +1206,16 @@ function parseNumericPriceToken(rawNum: string, unit: string): number | null {
   if (u.includes('هزار') || u === 'k') {
     return Math.round(num * 1000);
   }
-  // If user writes short like "450" with تومان, treat values < 5000 carefully? Keep exact unless explicit هزار
+  // Shorthand Iranian shop channel pricing (e.g. "قیمت : 798" => 798,000 Toman)
+  if (
+    allowShorthandThousand &&
+    !isGroupedThousands &&
+    Number.isInteger(num) &&
+    num >= 50 &&
+    num < 10000
+  ) {
+    return num * 1000;
+  }
   return Math.round(num);
 }
 
@@ -1206,22 +1228,22 @@ function extractPrices(normalizedText: string): {
 
   // Look for explicit "قیمت قبل / قیمت اصلی"
   const oldMatch =
-    /(?:قیمت\s*(?:قبل|قبلی|اصلی)|قبل\s*از\s*تخفیف)\s*[:：\-]?\s*([0-9][0-9.,،\s]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت)?/i.exec(
+    /(?:قیمت\s*(?:قبل|قبلی|اصلی)|قبل\s*از\s*تخفیف)\s*[:：\-]?\s*([0-9][0-9.,،\s/]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت|t)?/i.exec(
       normalizedText
     );
   if (oldMatch) {
-    const val = parseNumericPriceToken(oldMatch[1], oldMatch[2] || '');
+    const val = parseNumericPriceToken(oldMatch[1], oldMatch[2] || '', true);
     if (val && val >= 1000) originalPrice = val;
   }
 
-  // Look for explicit "قیمت" line first
+  // Look for explicit "قیمت" label (supports "قیمت : 798", "قیمت: 798,000", "قیمت 798 هزار", etc.)
   const priceLineRegex =
-    /(?:قیمت(?:\s*(?:فعلی|فروش|ویژه|با\s*تخفیف|همکار|تک))?|price)\s*[:：\-]?\s*([0-9][0-9.,،\s]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت)?/gi;
+    /(?:قیمت(?:\s*(?:فعلی|فروش|ویژه|با\s*تخفیف|همکار|تک))?|price)\s*[:：\-]?\s*([0-9][0-9.,،\s/]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت|t)?/gi;
   for (const m of normalizedText.matchAll(priceLineRegex)) {
     const startIdx = m.index ?? 0;
     const prefix = normalizedText.slice(Math.max(0, startIdx - 12), startIdx);
     if (/قبل|اصلی/.test(prefix)) continue;
-    const val = parseNumericPriceToken(m[1], m[2] || '');
+    const val = parseNumericPriceToken(m[1], m[2] || '', true);
     if (val && val >= 1000) {
       price = val;
       break;
@@ -1231,11 +1253,37 @@ function extractPrices(normalizedText: string): {
   // Fallback: any number followed by تومان / تومن / هزار / میلیون
   if (!price) {
     const fallbackMatch =
-      /([0-9][0-9.,،]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن)/i.exec(
+      /([0-9][0-9.,،/]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن)/i.exec(
         normalizedText
       );
     if (fallbackMatch) {
-      const val = parseNumericPriceToken(fallbackMatch[1], fallbackMatch[2] || '');
+      const val = parseNumericPriceToken(
+        fallbackMatch[1],
+        fallbackMatch[2] || '',
+        true
+      );
+      if (val && val >= 1000) {
+        price = val;
+      }
+    }
+  }
+
+  // Fallback: last line ends with "798 : قیمت" or standalone "798" / "798T"
+  if (!price) {
+    const lines = normalizedText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const lastLine = lines[lines.length - 1] || '';
+    const reverseMatch = /^([0-9][0-9.,،/]*)\s*(میلیون|ملیون|هزار|k)?\s*(?:تومان|تومن|ت|t)?\s*[:：\-]?\s*(?:قیمت|price)?$/i.exec(
+      lastLine
+    );
+    if (reverseMatch) {
+      const val = parseNumericPriceToken(
+        reverseMatch[1],
+        reverseMatch[2] || '',
+        true
+      );
       if (val && val >= 1000) {
         price = val;
       }
@@ -1249,26 +1297,36 @@ function extractPrices(normalizedText: string): {
   return { price, originalPrice };
 }
 
+function formatIphoneSuffix(rawSuffix: string): string {
+  const s = (rawSuffix || '').trim().toLowerCase();
+  if (/max|مکس/.test(s)) return ' Pro Max';
+  if (/pro|پرو/.test(s)) return ' Pro';
+  if (/plus|پلاس/.test(s)) return ' Plus';
+  if (/mini|مینی/.test(s)) return ' Mini';
+  if (/air|ایر/.test(s)) return ' Air';
+  return '';
+}
+
 function extractCompatibleModels(normalizedText: string): string[] {
   const models = new Set<string>();
   const lower = normalizedText.toLowerCase();
 
-  // iPhone models
-  const iphoneRegex = /(?:آیفون|ايفون|iphone)\s*(1[1-7]|se)\s*(pro\s*max|پرو\s*مکس|پرومکس|pro|پرو|plus|پلاس|mini|مینی|air|ایر)?/gi;
-  for (const m of normalizedText.matchAll(iphoneRegex)) {
-    const num = m[1].toUpperCase();
-    const rawSuffix = (m[2] || '').trim().toLowerCase();
-    let suffix = '';
-    if (/max|مکس/.test(rawSuffix)) suffix = ' Pro Max';
-    else if (/pro|پرو/.test(rawSuffix)) suffix = ' Pro';
-    else if (/plus|پلاس/.test(rawSuffix)) suffix = ' Plus';
-    else if (/mini|مینی/.test(rawSuffix)) suffix = ' Mini';
-    else if (/air|ایر/.test(rawSuffix)) suffix = ' Air';
-    models.add(`آیفون ${num}${suffix}`);
+  // iPhone models including slash pairs like "iPhone 18Promax/17Promax" or "iPhone 13/14"
+  const iphonePairRegex =
+    /(?:آیفون|ايفون|iphone)\s*(1[1-8]|se)\s*(pro\s*max|پرو\s*مکس|پرومکس|pro|پرو|plus|پلاس|mini|مینی|air|ایر)?(?:\s*\/\s*(?:آیفون|ايفون|iphone)?\s*(1[1-8]|se)\s*(pro\s*max|پرو\s*مکس|پرومکس|pro|پرو|plus|پلاس|mini|مینی|air|ایر)?)?/gi;
+  for (const m of normalizedText.matchAll(iphonePairRegex)) {
+    const num1 = m[1].toUpperCase();
+    const suf1 = formatIphoneSuffix(m[2] || '');
+    models.add(`آیفون ${num1}${suf1}`);
+    if (m[3]) {
+      const num2 = m[3].toUpperCase();
+      const suf2 = formatIphoneSuffix(m[4] || '');
+      models.add(`آیفون ${num2}${suf2}`);
+    }
   }
 
   // Samsung S / A / Note / Z series
-  const samsungSRegex = /(?:سامسونگ\s*)?\b(s2[1-5])\s*(ultra|اولترا|plus|پلاس|fe)?\b/gi;
+  const samsungSRegex = /(?:سامسونگ\s*)?\b(s2[1-6])\s*(ultra|اولترا|plus|پلاس|fe|edge)?\b/gi;
   for (const m of normalizedText.matchAll(samsungSRegex)) {
     const series = m[1].toUpperCase();
     const rawSuffix = (m[2] || '').toLowerCase();
@@ -1276,16 +1334,17 @@ function extractCompatibleModels(normalizedText: string): string[] {
     if (/ultra|اولترا/.test(rawSuffix)) suffix = ' Ultra';
     else if (/plus|پلاس/.test(rawSuffix)) suffix = ' Plus';
     else if (/fe/.test(rawSuffix)) suffix = ' FE';
+    else if (/edge/.test(rawSuffix)) suffix = ' Edge';
     models.add(`سامسونگ ${series}${suffix}`);
   }
 
-  const samsungARegex = /(?:سامسونگ\s*)?\b(a(?:0[5-6]|1[4-6]|2[4-6]|3[4-6]|5[4-6]))\b/gi;
+  const samsungARegex = /(?:سامسونگ\s*)?\b(a(?:0[5-6]|1[4-7]|2[4-6]|3[4-6]|5[4-6]))\b/gi;
   for (const m of normalizedText.matchAll(samsungARegex)) {
     models.add(`سامسونگ ${m[1].toUpperCase()}`);
   }
 
   // Xiaomi / Redmi / Poco
-  const redmiRegex = /(?:ردمی\s*نوت|redmi\s*note)\s*(1[1-4])\s*(pro\s*\+|pro\s*plus|pro|پرو)?/gi;
+  const redmiRegex = /(?:ردمی\s*نوت|redmi\s*note)\s*(1[1-5])\s*(pro\s*\+|pro\s*plus|pro|پرو)?/gi;
   for (const m of normalizedText.matchAll(redmiRegex)) {
     const rawSuffix = (m[2] || '').toLowerCase();
     const suffix = /\+|plus/.test(rawSuffix)
@@ -1296,7 +1355,7 @@ function extractCompatibleModels(normalizedText: string): string[] {
     models.add(`شیائومی Note ${m[1]}${suffix}`);
   }
 
-  const pocoRegex = /(?:پوکو|poco)\s*([xfm][4-7])\s*(pro|پرو)?/gi;
+  const pocoRegex = /(?:پوکو|poco)\s*([xfm][4-8])\s*(pro|پرو)?/gi;
   for (const m of normalizedText.matchAll(pocoRegex)) {
     const suffix = m[2] ? ' Pro' : '';
     models.add(`پوکو ${m[1].toUpperCase()}${suffix}`);
@@ -1308,7 +1367,7 @@ function extractCompatibleModels(normalizedText: string): string[] {
     if (lower.includes('شیائومی') || lower.includes('xiaomi')) models.add('شیائومی');
   }
 
-  return models.size > 0 ? Array.from(models).slice(0, 8) : ['عمومی'];
+  return models.size > 0 ? Array.from(models).slice(0, 24) : ['عمومی'];
 }
 
 function extractColors(normalizedText: string): ProductColor[] {
@@ -1357,9 +1416,16 @@ function extractStock(normalizedText: string): number {
   return 5;
 }
 
+function stripDecorativeEmojis(text: string): string {
+  return text
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D◾◽▪▫●○■□◆◇•]/gu, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function cleanProductTitle(rawLine: string): string {
-  return rawLine
-    .replace(/^[\s\u200f\u200e•▪️▫️▪▫🔥✨⭐⚡✅✔☑📦🛒🎁💎📌📍\-–—_*>|#]+/gu, '')
+  return stripDecorativeEmojis(rawLine)
+    .replace(/^[\s\u200f\u200e\-–—_*>|#]+/gu, '')
     .replace(/#\S+/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
