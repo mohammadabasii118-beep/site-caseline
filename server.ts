@@ -25,6 +25,8 @@ import type {
 } from './src/types/store.ts';
 import {
   createAuthoritativeOrder,
+  externalizeImagesInDb,
+  externalizeProductImages,
   getAdminStateSnapshot,
   getBackupPayload,
   getPublicStoreSnapshot,
@@ -40,6 +42,8 @@ import {
   sanitizeImageUrl,
   sanitizeProductInput,
   sanitizePublicUser,
+  saveImageIfBase64,
+  UPLOADS_DIR,
   verifyPlaintextConstantTime,
   verifySecret,
   type ServerDatabaseSchema,
@@ -177,6 +181,26 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '15mb' }));
 
+// Explicitly block any direct browser access to the server database folder
+app.use('/data', (_req, res) => {
+  res.status(404).end();
+});
+
+// Serve uploaded product & banner images cleanly (never allow dotfiles or directory listing)
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+app.use(
+  '/uploads',
+  (_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  },
+  express.static(UPLOADS_DIR, {
+    index: false,
+    dotfiles: 'deny',
+    maxAge: '30d',
+  })
+);
+
 // Health check
 app.get('/api/health', async (_req, res) => {
   const db = await loadDb();
@@ -228,13 +252,21 @@ app.post('/api/coupons/validate', async (req, res) => {
 app.post('/api/orders', async (req, res) => {
   const session = getValidSession(req);
   const userId = session?.role === 'user' ? session.userId : undefined;
+  const savedReceiptUrl = await saveImageIfBase64(
+    req.body?.payment?.receiptImageUrl,
+    'receipt'
+  );
   const result = await mutateDb((db) =>
     createAuthoritativeOrder(db, {
       items: req.body?.items,
       customer: req.body?.customer,
       discountCode: req.body?.discountCode ?? null,
       shippingMethodId: req.body?.shippingMethodId,
-      payment: req.body?.payment,
+      payment: {
+        methodId: req.body?.payment?.methodId,
+        receiptRef: req.body?.payment?.receiptRef,
+        receiptImageUrl: savedReceiptUrl,
+      },
       userId,
     })
   );
@@ -711,17 +743,19 @@ app.post('/api/admin/products', requireAdmin, async (req, res) => {
     return;
   }
 
+  const storedProduct = await externalizeProductImages(sanitized);
+
   const products = await mutateDb((db) => {
-    const idx = db.products.findIndex((p) => p.id === sanitized.id);
+    const idx = db.products.findIndex((p) => p.id === storedProduct.id);
     if (idx >= 0) {
-      db.products[idx] = sanitized;
+      db.products[idx] = storedProduct;
     } else {
-      db.products.unshift(sanitized);
+      db.products.unshift(storedProduct);
     }
     return db.products;
   });
 
-  res.json({ product: sanitized, products });
+  res.json({ product: storedProduct, products });
 });
 
 app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
@@ -944,7 +978,7 @@ app.put('/api/admin/hero-banner', requireAdmin, async (req, res) => {
     res.status(400).json({ error: 'اطلاعات بنر معتبر نیست.' });
     return;
   }
-  const safeUrl = sanitizeImageUrl(b.imageUrl) || '';
+  const safeUrl = (await saveImageIfBase64(b.imageUrl, 'public')) || '';
   const heroBanner = await mutateDb((db) => {
     db.heroBanner = {
       imageUrl: safeUrl || db.heroBanner.imageUrl,
@@ -1070,7 +1104,7 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
     res.status(400).json({ error: 'فایل پشتیبان معتبر نیست.' });
     return;
   }
-  const restored = await mutateDb((db) => {
+  const restored = await mutateDb(async (db) => {
     if (Array.isArray(payload.products)) {
       const cleaned = payload.products
         .map((p) => sanitizeProductInput(p))
@@ -1196,6 +1230,7 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
           typeof a.mobile === 'string'
       );
     }
+    await externalizeImagesInDb(db);
     return {
       ...getPublicStoreSnapshot(db),
       ...getAdminStateSnapshot(db),

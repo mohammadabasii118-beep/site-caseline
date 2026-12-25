@@ -87,6 +87,9 @@ export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.resolve(DATA_DIR, 'caseline-db.json');
 const DB_TEMP_FILE = path.resolve(DATA_DIR, 'caseline-db.json.tmp');
+export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+const RECEIPTS_DIR = path.resolve(UPLOADS_DIR, 'receipts');
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB per image
 
 // Ensure resolved database paths stay strictly inside data/
 function assertSafeDataPath(target: string): void {
@@ -94,6 +97,123 @@ function assertSafeDataPath(target: string): void {
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     throw new Error('مسیر فایل پایگاه داده معتبر نیست.');
   }
+}
+
+function assertSafeUploadPath(target: string, baseDir: string): void {
+  const resolved = path.resolve(target);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('مسیر فایل آپلود معتبر نیست.');
+  }
+}
+
+const MIME_EXT_MAP: Record<string, string> = {
+  png: 'png',
+  jpeg: 'jpg',
+  jpg: 'jpg',
+  webp: 'webp',
+  gif: 'gif',
+};
+
+/**
+ * Extracts a validated Base64 data:image URL into a real file inside /uploads/
+ * and returns its lightweight public URL (e.g. /uploads/img-...jpg).
+ * Non-Base64 URLs pass through unchanged after sanitization.
+ */
+export async function saveImageIfBase64(
+  rawUrl: unknown,
+  scope: 'public' | 'receipt' = 'public'
+): Promise<string | undefined> {
+  const sanitized = sanitizeImageUrl(rawUrl);
+  if (!sanitized) return undefined;
+  if (!sanitized.startsWith('data:image/')) return sanitized;
+
+  const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(
+    sanitized
+  );
+  if (!match) return undefined;
+
+  const ext = MIME_EXT_MAP[match[1].toLowerCase()];
+  if (!ext) return undefined;
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    return undefined;
+  }
+
+  const targetDir = scope === 'receipt' ? RECEIPTS_DIR : UPLOADS_DIR;
+  await fs.mkdir(targetDir, { recursive: true });
+  const prefix = scope === 'receipt' ? 'rcpt' : 'img';
+  const randLen = scope === 'receipt' ? 16 : 6;
+  const filename = `${prefix}-${Date.now()}-${randomBytes(randLen).toString('hex')}.${ext}`;
+  const fullPath = path.resolve(targetDir, filename);
+  assertSafeUploadPath(fullPath, targetDir);
+
+  await fs.writeFile(fullPath, buffer, { mode: 0o644 });
+  return scope === 'receipt' ? `/uploads/receipts/${filename}` : `/uploads/${filename}`;
+}
+
+export async function externalizeProductImages(product: Product): Promise<Product> {
+  const imageUrl = await saveImageIfBase64(product.imageUrl, 'public');
+  let galleryImages: string[] | undefined;
+  if (Array.isArray(product.galleryImages) && product.galleryImages.length > 0) {
+    const saved: string[] = [];
+    for (const url of product.galleryImages) {
+      const nextUrl = await saveImageIfBase64(url, 'public');
+      if (nextUrl && nextUrl !== imageUrl && !saved.includes(nextUrl)) {
+        saved.push(nextUrl);
+      }
+    }
+    if (saved.length > 0) galleryImages = saved;
+  }
+  return { ...product, imageUrl, galleryImages };
+}
+
+export async function externalizeImagesInDb(
+  db: ServerDatabaseSchema
+): Promise<boolean> {
+  let changed = false;
+
+  for (let i = 0; i < db.products.length; i += 1) {
+    const p = db.products[i];
+    const hasInlineMain =
+      typeof p.imageUrl === 'string' && p.imageUrl.startsWith('data:image/');
+    const hasInlineGallery =
+      Array.isArray(p.galleryImages) &&
+      p.galleryImages.some((u) => typeof u === 'string' && u.startsWith('data:image/'));
+    if (hasInlineMain || hasInlineGallery) {
+      db.products[i] = await externalizeProductImages(p);
+      changed = true;
+    }
+  }
+
+  if (
+    db.heroBanner &&
+    typeof db.heroBanner.imageUrl === 'string' &&
+    db.heroBanner.imageUrl.startsWith('data:image/')
+  ) {
+    const nextHero = await saveImageIfBase64(db.heroBanner.imageUrl, 'public');
+    if (nextHero) {
+      db.heroBanner.imageUrl = nextHero;
+      changed = true;
+    }
+  }
+
+  for (const order of db.orders) {
+    if (
+      order.payment &&
+      typeof order.payment.receiptImageUrl === 'string' &&
+      order.payment.receiptImageUrl.startsWith('data:image/')
+    ) {
+      const nextReceipt = await saveImageIfBase64(
+        order.payment.receiptImageUrl,
+        'receipt'
+      );
+      order.payment.receiptImageUrl = nextReceipt;
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 const VALID_PAYMENT_IDS = new Set<PaymentMethodId>(
@@ -284,6 +404,11 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
     };
     if (dbCache.enabledPaymentIds.length === 0) {
       dbCache.enabledPaymentIds = structuredClone(DEFAULT_ENABLED_PAYMENT_IDS);
+    }
+    // Automatically migrate any legacy inline Base64 images out of JSON into /uploads/
+    const migrated = await externalizeImagesInDb(dbCache);
+    if (migrated) {
+      await persistDb(dbCache);
     }
     return dbCache;
   } catch (err) {
