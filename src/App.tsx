@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, SearchX, X } from 'lucide-react';
 import { AccountPage } from './components/AccountPage';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { AuthPage } from './components/AuthPage';
 import { CartDrawer } from './components/CartDrawer';
 import { CategoryBar } from './components/CategoryBar';
-import { Footer } from './components/Footer';
 import { FloatingSupportWidget } from './components/FloatingSupportWidget';
+import { Footer } from './components/Footer';
 import { GuidePage } from './components/GuidePage';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
@@ -15,15 +15,6 @@ import { OrdersPage } from './components/OrdersPage';
 import { ProductCard } from './components/ProductCard';
 import { ProductPage } from './components/ProductPage';
 import { SmartFilterBar } from './components/SmartFilterBar';
-import {
-  calculateDiscountAmount,
-  DISCOUNT_CODES,
-  generateTrackingCode,
-} from './data/discounts';
-import {
-  DEFAULT_HERO_BANNER,
-  DEFAULT_SHIPPING_SETTINGS,
-} from './data/shipping';
 import {
   DEFAULT_FOOTER_SETTINGS,
   STORE_GUIDE_SECTIONS,
@@ -41,6 +32,10 @@ import {
   DEFAULT_GATEWAY_CONFIGS,
   PAYMENT_METHODS,
 } from './data/paymentMethods';
+import {
+  DEFAULT_HERO_BANNER,
+  DEFAULT_SHIPPING_SETTINGS,
+} from './data/shipping';
 import { useLocalStorageState } from './hooks/useLocalStorageState';
 import type {
   CardToCardSettings,
@@ -54,7 +49,6 @@ import type {
   GatewayConfigsMap,
   HeroBannerSettings,
   Order,
-  OrderItemSnapshot,
   OrderPaymentInfo,
   OrderShippingInfo,
   OrderStatus,
@@ -68,10 +62,15 @@ import type {
   SortOption,
   StockAlert,
   StoreBackupPayload,
-  UserAccount,
 } from './types/store';
+import {
+  adminApi,
+  authApi,
+  storeApi,
+  type PublicUserAccount,
+} from './utils/api';
 import { parsePriceInput } from './utils/format';
-import { getEffectiveStock, getVariantStockKey } from './utils/productHelpers';
+import { getEffectiveStock } from './utils/productHelpers';
 import { getRoutePath, parseRoute, type AppRoute } from './utils/router';
 import {
   applyPageSeo,
@@ -83,23 +82,15 @@ import {
   normalizeSlug,
 } from './utils/seo';
 
-const PRODUCTS_STORAGE_KEY = 'caseline_products_v1';
+// Per-device client conveniences only (real store data lives on the server database)
 const CART_STORAGE_KEY = 'caseline_cart_v1';
-const ORDERS_STORAGE_KEY = 'caseline_orders_v1';
-const ADMIN_PASS_STORAGE_KEY = 'caseline_admin_password_v1';
-const CATEGORIES_STORAGE_KEY = 'caseline_categories_v1';
-const PAYMENT_METHODS_STORAGE_KEY = 'caseline_payment_methods_v2';
-const CARD_INFO_STORAGE_KEY = 'caseline_card_info_v1';
-const GATEWAY_CONFIGS_STORAGE_KEY = 'caseline_gateway_configs_v1';
-const FOOTER_SETTINGS_STORAGE_KEY = 'caseline_footer_settings_v1';
-const USERS_STORAGE_KEY = 'caseline_users_v1';
-const CURRENT_USER_STORAGE_KEY = 'caseline_current_user_id_v1';
-const REVIEWS_STORAGE_KEY = 'caseline_reviews_v1';
-const STOCK_ALERTS_STORAGE_KEY = 'caseline_stock_alerts_v1';
 const WISHLIST_STORAGE_KEY = 'caseline_wishlist_v1';
-const DISCOUNT_CODES_STORAGE_KEY = 'caseline_discount_codes_v1';
-const SHIPPING_SETTINGS_STORAGE_KEY = 'caseline_shipping_settings_v1';
-const HERO_BANNER_STORAGE_KEY = 'caseline_hero_banner_v1';
+const ORDER_REFS_STORAGE_KEY = 'caseline_order_refs_v1';
+
+interface SavedOrderRef {
+  trackingCode: string;
+  mobile: string;
+}
 
 const STANDARD_BRAND_SET = new Set<string>([
   'آیفون',
@@ -107,22 +98,6 @@ const STANDARD_BRAND_SET = new Set<string>([
   'شیائومی',
   'عمومی',
 ]);
-
-function isValidProductsArray(value: unknown): value is Product[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        item &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.price === 'number' &&
-        Array.isArray(item.colors) &&
-        Array.isArray(item.compatibleModels)
-    )
-  );
-}
 
 function isValidCartArray(value: unknown): value is CartItem[] {
   return (
@@ -140,191 +115,20 @@ function isValidCartArray(value: unknown): value is CartItem[] {
   );
 }
 
-function isValidOrdersArray(value: unknown): value is Order[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        item &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.trackingCode === 'string' &&
-        typeof item.totalAmount === 'number' &&
-        Array.isArray(item.items)
-    )
-  );
-}
-
-function isValidCategoriesArray(value: unknown): value is CategoryDefinition[] {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every(
-      (item) =>
-        item &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.label === 'string'
-    )
-  );
-}
-
-function isValidPassword(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length >= 4;
-}
-
-const VALID_PAYMENT_ID_SET = new Set<string>(PAYMENT_METHODS.map((m) => m.id));
-
-function isValidPaymentIds(value: unknown): value is PaymentMethodId[] {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((id) => typeof id === 'string' && VALID_PAYMENT_ID_SET.has(id))
-  );
-}
-
-function isValidCardInfo(value: unknown): value is CardToCardSettings {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      typeof (value as CardToCardSettings).bankName === 'string' &&
-      typeof (value as CardToCardSettings).cardNumber === 'string' &&
-      typeof (value as CardToCardSettings).cardHolder === 'string'
-  );
-}
-
-function isValidGatewayConfigs(value: unknown): value is GatewayConfigsMap {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  return Object.entries(value as Record<string, unknown>).every(([key, cfg]) => {
-    if (!VALID_PAYMENT_ID_SET.has(key)) return false;
-    if (!cfg || typeof cfg !== 'object') return false;
-    const entry = cfg as GatewayConfig;
-    return (
-      typeof entry.merchantId === 'string' &&
-      (entry.mode === 'sandbox' || entry.mode === 'live') &&
-      typeof entry.note === 'string'
-    );
-  });
-}
-
-function isValidFooterSettings(value: unknown): value is FooterSettings {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  const s = value as FooterSettings;
-  return (
-    typeof s.tagline === 'string' &&
-    typeof s.phone === 'string' &&
-    typeof s.email === 'string' &&
-    typeof s.workingHours === 'string' &&
-    typeof s.address === 'string' &&
-    typeof s.instagramUrl === 'string' &&
-    typeof s.telegramUrl === 'string' &&
-    typeof s.whatsappUrl === 'string' &&
-    typeof s.enamadUrl === 'string' &&
-    typeof s.enamadLabel === 'string' &&
-    typeof s.copyrightText === 'string'
-  );
-}
-
-function isValidUsersArray(value: unknown): value is UserAccount[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (u) =>
-        u &&
-        typeof u === 'object' &&
-        typeof u.id === 'string' &&
-        typeof u.fullName === 'string' &&
-        typeof u.mobile === 'string' &&
-        typeof u.passwordHash === 'string' &&
-        typeof u.passwordSalt === 'string'
-    )
-  );
-}
-
-function isValidUserId(value: unknown): value is string | null {
-  return value === null || typeof value === 'string';
-}
-
-function isValidReviewsArray(value: unknown): value is ProductReview[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (r) =>
-        r &&
-        typeof r === 'object' &&
-        typeof r.id === 'string' &&
-        typeof r.productId === 'string' &&
-        typeof r.authorName === 'string' &&
-        typeof r.rating === 'number' &&
-        typeof r.comment === 'string' &&
-        (r.status === 'pending' ||
-          r.status === 'approved' ||
-          r.status === 'rejected')
-    )
-  );
-}
-
-function isValidStockAlertsArray(value: unknown): value is StockAlert[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (a) =>
-        a &&
-        typeof a === 'object' &&
-        typeof a.id === 'string' &&
-        typeof a.productId === 'string' &&
-        typeof a.mobile === 'string'
-    )
-  );
-}
-
 function isValidWishlistArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((id) => typeof id === 'string');
 }
 
-function isValidDiscountCodesArray(value: unknown): value is DiscountRule[] {
+function isValidOrderRefsArray(value: unknown): value is SavedOrderRef[] {
   return (
     Array.isArray(value) &&
     value.every(
-      (rule) =>
-        rule &&
-        typeof rule === 'object' &&
-        typeof rule.code === 'string' &&
-        (rule.type === 'percent' || rule.type === 'fixed') &&
-        typeof rule.value === 'number'
+      (ref) =>
+        ref &&
+        typeof ref === 'object' &&
+        typeof ref.trackingCode === 'string' &&
+        typeof ref.mobile === 'string'
     )
-  );
-}
-
-function isValidShippingSettings(value: unknown): value is ShippingSettings {
-  if (!value || typeof value !== 'object') return false;
-  const s = value as ShippingSettings;
-  return (
-    typeof s.freeShippingThreshold === 'number' &&
-    Array.isArray(s.methods) &&
-    s.methods.length > 0 &&
-    s.methods.every(
-      (m) =>
-        m &&
-        typeof m.id === 'string' &&
-        typeof m.title === 'string' &&
-        typeof m.cost === 'number'
-    )
-  );
-}
-
-function isValidHeroBanner(value: unknown): value is HeroBannerSettings {
-  if (!value || typeof value !== 'object') return false;
-  const b = value as HeroBannerSettings;
-  return (
-    typeof b.imageUrl === 'string' &&
-    typeof b.title === 'string' &&
-    typeof b.subtitle === 'string' &&
-    typeof b.ctaLabel === 'string'
   );
 }
 
@@ -334,135 +138,121 @@ function matchesPhoneBrand(product: Product, brand: PhoneBrandFilter): boolean {
 }
 
 export default function App() {
-  const [storedProducts, setStoredProducts] = useLocalStorageState<Product[]>(
-    PRODUCTS_STORAGE_KEY,
-    INITIAL_PRODUCTS,
-    isValidProductsArray
+  // Server-backed store state
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [categories, setCategories] =
+    useState<CategoryDefinition[]>(STORE_CATEGORIES);
+  const [enabledPaymentIds, setEnabledPaymentIds] = useState<PaymentMethodId[]>(
+    DEFAULT_ENABLED_PAYMENT_IDS
   );
+  const [cardToCardInfo, setCardToCardInfo] = useState<CardToCardSettings>(
+    DEFAULT_CARD_TO_CARD_INFO
+  );
+  const [gatewayConfigs, setGatewayConfigs] = useState<GatewayConfigsMap>(
+    DEFAULT_GATEWAY_CONFIGS
+  );
+  const [footerSettings, setFooterSettings] = useState<FooterSettings>(
+    DEFAULT_FOOTER_SETTINGS
+  );
+  const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(
+    DEFAULT_SHIPPING_SETTINGS
+  );
+  const [heroBanner, setHeroBanner] =
+    useState<HeroBannerSettings>(DEFAULT_HERO_BANNER);
+  const [approvedReviews, setApprovedReviews] = useState<ProductReview[]>([]);
 
-  const [categories, setCategories] = useLocalStorageState<
-    CategoryDefinition[]
-  >(CATEGORIES_STORAGE_KEY, STORE_CATEGORIES, isValidCategoriesArray);
+  // Admin-only server state (loaded only after Bearer auth)
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [adminOrders, setAdminOrders] = useState<Order[]>([]);
+  const [adminReviews, setAdminReviews] = useState<ProductReview[]>([]);
+  const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
+  const [discountCodes, setDiscountCodes] = useState<DiscountRule[]>([]);
 
-  // Enrich Phase 1 LocalStorage records safely so specs/fullDescription/createdAt are always available
-  const products = useMemo(() => {
-    const initialById = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
-    return storedProducts.map((product) => {
-      const seed = initialById.get(product.id);
-      if (!seed) return product;
-      return {
-        ...product,
-        fullDescription: product.fullDescription || seed.fullDescription,
-        specs:
-          product.specs && product.specs.length > 0
-            ? product.specs
-            : seed.specs,
-        createdAt: product.createdAt ?? seed.createdAt,
-      };
-    });
-  }, [storedProducts]);
+  // Customer session state (Bearer token stays strictly in JS memory)
+  const [currentUser, setCurrentUser] = useState<PublicUserAccount | null>(null);
+  const [userOrders, setUserOrders] = useState<Order[]>([]);
+  const [guestOrders, setGuestOrders] = useState<Order[]>([]);
 
+  // Per-device browser conveniences
   const [cart, setCart] = useLocalStorageState<CartItem[]>(
     CART_STORAGE_KEY,
     [],
     isValidCartArray
   );
-
-  const [orders, setOrders] = useLocalStorageState<Order[]>(
-    ORDERS_STORAGE_KEY,
-    [],
-    isValidOrdersArray
-  );
-
-  const [adminPassword, setAdminPassword] = useLocalStorageState<string>(
-    ADMIN_PASS_STORAGE_KEY,
-    '1234',
-    isValidPassword
-  );
-
-  const [enabledPaymentIds, setEnabledPaymentIds] = useLocalStorageState<
-    PaymentMethodId[]
-  >(
-    PAYMENT_METHODS_STORAGE_KEY,
-    DEFAULT_ENABLED_PAYMENT_IDS,
-    isValidPaymentIds
-  );
-
-  const [cardToCardInfo, setCardToCardInfo] =
-    useLocalStorageState<CardToCardSettings>(
-      CARD_INFO_STORAGE_KEY,
-      DEFAULT_CARD_TO_CARD_INFO,
-      isValidCardInfo
-    );
-
-  const [gatewayConfigs, setGatewayConfigs] =
-    useLocalStorageState<GatewayConfigsMap>(
-      GATEWAY_CONFIGS_STORAGE_KEY,
-      DEFAULT_GATEWAY_CONFIGS,
-      isValidGatewayConfigs
-    );
-
-  const [footerSettings, setFooterSettings] =
-    useLocalStorageState<FooterSettings>(
-      FOOTER_SETTINGS_STORAGE_KEY,
-      DEFAULT_FOOTER_SETTINGS,
-      isValidFooterSettings
-    );
-
-  const [users, setUsers] = useLocalStorageState<UserAccount[]>(
-    USERS_STORAGE_KEY,
-    [],
-    isValidUsersArray
-  );
-
-  const [currentUserId, setCurrentUserId] = useLocalStorageState<string | null>(
-    CURRENT_USER_STORAGE_KEY,
-    null,
-    isValidUserId
-  );
-
-  const [reviews, setReviews] = useLocalStorageState<ProductReview[]>(
-    REVIEWS_STORAGE_KEY,
-    [],
-    isValidReviewsArray
-  );
-
-  const [stockAlerts, setStockAlerts] = useLocalStorageState<StockAlert[]>(
-    STOCK_ALERTS_STORAGE_KEY,
-    [],
-    isValidStockAlertsArray
-  );
-
   const [wishlistIds, setWishlistIds] = useLocalStorageState<string[]>(
     WISHLIST_STORAGE_KEY,
     [],
     isValidWishlistArray
   );
+  const [savedOrderRefs, setSavedOrderRefs] = useLocalStorageState<
+    SavedOrderRef[]
+  >(ORDER_REFS_STORAGE_KEY, [], isValidOrderRefsArray);
 
-  const [discountCodes, setDiscountCodes] = useLocalStorageState<
-    DiscountRule[]
-  >(DISCOUNT_CODES_STORAGE_KEY, DISCOUNT_CODES, isValidDiscountCodesArray);
+  // Storefront data loader
+  const refreshPublicStore = useCallback(async () => {
+    try {
+      const data = await storeApi.getStore();
+      setProducts(data.products);
+      setCategories(data.categories);
+      setEnabledPaymentIds(data.enabledPaymentIds);
+      setCardToCardInfo(data.cardToCardInfo);
+      setFooterSettings(data.footerSettings);
+      setShippingSettings(data.shippingSettings);
+      setHeroBanner(data.heroBanner);
+      setApprovedReviews(data.approvedReviews);
+    } catch {
+      // Keep current rendered data if temporarily offline
+    }
+  }, []);
 
-  const [shippingSettings, setShippingSettings] =
-    useLocalStorageState<ShippingSettings>(
-      SHIPPING_SETTINGS_STORAGE_KEY,
-      DEFAULT_SHIPPING_SETTINGS,
-      isValidShippingSettings
+  const refreshAdminState = useCallback(async () => {
+    const state = await adminApi.getState();
+    setProducts(state.products);
+    setCategories(state.categories);
+    setEnabledPaymentIds(state.enabledPaymentIds);
+    setCardToCardInfo(state.cardToCardInfo);
+    setGatewayConfigs(state.gatewayConfigs);
+    setFooterSettings(state.footerSettings);
+    setShippingSettings(state.shippingSettings);
+    setHeroBanner(state.heroBanner);
+    setAdminOrders(state.orders);
+    setAdminReviews(state.reviews);
+    setStockAlerts(state.stockAlerts);
+    setDiscountCodes(state.discountCodes);
+    setApprovedReviews(state.reviews.filter((r) => r.status === 'approved'));
+    setIsAdminAuthenticated(true);
+  }, []);
+
+  const refreshGuestOrders = useCallback(async (refs: SavedOrderRef[]) => {
+    if (refs.length === 0) {
+      setGuestOrders([]);
+      return;
+    }
+    try {
+      const res = await storeApi.lookupOrders(refs);
+      setGuestOrders(res.orders);
+    } catch {
+      // Ignore transient offline errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPublicStore();
+  }, [refreshPublicStore]);
+
+  useEffect(() => {
+    void refreshGuestOrders(savedOrderRefs);
+  }, [savedOrderRefs, refreshGuestOrders]);
+
+  // Combined visible orders for customer (/orders and /account)
+  const customerVisibleOrders = useMemo(() => {
+    const map = new Map<string, Order>();
+    for (const o of userOrders) map.set(o.id, o);
+    for (const o of guestOrders) map.set(o.id, o);
+    return Array.from(map.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
     );
-
-  const [heroBanner, setHeroBanner] = useLocalStorageState<HeroBannerSettings>(
-    HERO_BANNER_STORAGE_KEY,
-    DEFAULT_HERO_BANNER,
-    isValidHeroBanner
-  );
-
-  const currentUser = useMemo(
-    () =>
-      currentUserId
-        ? users.find((user) => user.id === currentUserId) ?? null
-        : null,
-    [users, currentUserId]
-  );
+  }, [userOrders, guestOrders]);
 
   const wishlistedProducts = useMemo(
     () => products.filter((p) => wishlistIds.includes(p.id)),
@@ -520,6 +310,10 @@ export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const showErrorToast = (err: unknown, fallback = 'خطا در ارتباط با سرور.') => {
+    setToastMessage(err instanceof Error ? err.message : fallback);
+  };
+
   const activeProduct = useMemo(() => {
     if (route.name !== 'product') return null;
     const normalizedTarget = normalizeSlug(route.productId);
@@ -537,7 +331,9 @@ export default function App() {
   // Dynamic SEO (title, meta description, OpenGraph, canonical, JSON-LD)
   useEffect(() => {
     const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://caseline.ir';
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://caseline.ir';
 
     if (route.name === 'admin') {
       applyPageSeo({
@@ -606,11 +402,12 @@ export default function App() {
     }
 
     if (route.name === 'product' && activeProduct) {
-      const productApprovedReviews = reviews.filter(
-        (r) => r.productId === activeProduct.id && r.status === 'approved'
+      const productApprovedReviews = approvedReviews.filter(
+        (r) => r.productId === activeProduct.id
       );
       applyPageSeo({
-        title: activeProduct.metaTitle?.trim() || `${activeProduct.name} | کیس لاین`,
+        title:
+          activeProduct.metaTitle?.trim() || `${activeProduct.name} | کیس لاین`,
         description:
           activeProduct.metaDescription?.trim() || activeProduct.description,
         canonicalPath: `/product/${encodeURIComponent(
@@ -645,11 +442,18 @@ export default function App() {
       canonicalPath: '/',
       jsonLd: buildStoreJsonLd(origin),
     });
-  }, [route, activeProduct, activeCategory, customSubcategory, categories, reviews]);
+  }, [
+    route,
+    activeProduct,
+    activeCategory,
+    customSubcategory,
+    categories,
+    approvedReviews,
+  ]);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 2800);
+    const timer = window.setTimeout(() => setToastMessage(null), 3000);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
@@ -754,7 +558,6 @@ export default function App() {
     [cart]
   );
 
-  // Guard against stale color selections if admin modifies a product's palette
   const getActiveColor = (product: Product): ProductColor => {
     const saved = selectedColors[product.id];
     if (saved && product.colors.some((c) => c.name === saved.name)) {
@@ -798,45 +601,7 @@ export default function App() {
     }
   };
 
-  // Admin Menu & Subcategory Handlers
-  const handleAddSubcategory = (categoryId: CategoryId, name: string) => {
-    const clean = name.trim();
-    if (!clean) return;
-    setCategories((prev) =>
-      prev.map((cat) => {
-        if (cat.id !== categoryId) return cat;
-        const current = cat.subcategories ?? [];
-        if (current.includes(clean)) return cat;
-        return { ...cat, subcategories: [...current, clean] };
-      })
-    );
-    setToastMessage(`زیرمجموعه «${clean}» به منو اضافه شد.`);
-  };
-
-  const handleRemoveSubcategory = (categoryId: CategoryId, name: string) => {
-    setCategories((prev) =>
-      prev.map((cat) => {
-        if (cat.id !== categoryId) return cat;
-        return {
-          ...cat,
-          subcategories: (cat.subcategories ?? []).filter(
-            (sub) => sub !== name
-          ),
-        };
-      })
-    );
-    if (activeCategory === categoryId && customSubcategory === name) {
-      setCustomSubcategory(null);
-    }
-    setToastMessage(`زیرمجموعه «${name}» از منو حذف شد.`);
-  };
-
-  const handleResetMenu = () => {
-    setCategories(STORE_CATEGORIES);
-    setCustomSubcategory(null);
-    setToastMessage('منو و زیرمجموعه‌ها به حالت پیش‌فرض بازگردانده شدند.');
-  };
-
+  // Cart Handlers
   const handleAddToCart = (
     product: Product,
     color: ProductColor,
@@ -928,187 +693,76 @@ export default function App() {
     );
   };
 
-  const handleSubmitOrder = (
+  // Authoritative Server Order Submission
+  const handleSubmitOrder = async (
     customer: CustomerInfo,
     discountRule: DiscountRule | null,
     paymentInfo: OrderPaymentInfo,
     shippingInfo: OrderShippingInfo
-  ): Order | null => {
+  ): Promise<Order | null> => {
     if (cart.length === 0) return null;
 
-    const itemSnapshots: OrderItemSnapshot[] = [];
-    const fallbackQtyByProductId = new Map<string, number>();
-    const variantDeductions = new Map<string, Map<string, number>>();
-
-    for (const item of cart) {
-      const product = products.find((p) => p.id === item.productId);
-      if (!product) continue;
-
-      const vKey = getVariantStockKey(item.colorName, item.selectedModel);
-      const hasVariantOverride = Boolean(
-        product.variantStocks &&
-          Object.prototype.hasOwnProperty.call(product.variantStocks, vKey) &&
-          typeof product.variantStocks[vKey] === 'number'
-      );
-
-      let finalQty = 0;
-      if (hasVariantOverride) {
-        const productVarMap =
-          variantDeductions.get(product.id) ?? new Map<string, number>();
-        const alreadyAllocatedVar = productVarMap.get(vKey) ?? 0;
-        const availableVar = Math.max(
-          0,
-          (product.variantStocks?.[vKey] ?? 0) - alreadyAllocatedVar
-        );
-        finalQty = Math.min(availableVar, item.quantity);
-        if (finalQty > 0) {
-          productVarMap.set(vKey, alreadyAllocatedVar + finalQty);
-          variantDeductions.set(product.id, productVarMap);
-        }
-      } else {
-        const alreadyAllocated = fallbackQtyByProductId.get(product.id) ?? 0;
-        const available = Math.max(0, product.stock - alreadyAllocated);
-        finalQty = Math.min(available, item.quantity);
-        if (finalQty > 0) {
-          fallbackQtyByProductId.set(product.id, alreadyAllocated + finalQty);
-        }
-      }
-
-      if (finalQty <= 0) continue;
-
-      itemSnapshots.push({
-        productId: product.id,
-        productName: product.name,
+    const res = await storeApi.createOrder({
+      items: cart.map((item) => ({
+        productId: item.productId,
         colorName: item.colorName,
-        colorHex: item.colorHex,
         selectedModel: item.selectedModel,
-        unitPrice: product.price,
-        quantity: finalQty,
-      });
-    }
-
-    if (itemSnapshots.length === 0) {
-      setToastMessage('موجودی کالاهای سبد خرید کافی نیست.');
-      return null;
-    }
-
-    const subtotal = itemSnapshots.reduce(
-      (sum, item) => sum + item.unitPrice * item.quantity,
-      0
-    );
-    const discountAmount = calculateDiscountAmount(subtotal, discountRule);
-    const shippingCost = shippingInfo.isFree ? 0 : Math.max(0, shippingInfo.cost);
-    const totalAmount = Math.max(0, subtotal - discountAmount) + shippingCost;
-
-    const newOrder: Order = {
-      id: `order-${Date.now()}`,
-      trackingCode: generateTrackingCode(),
-      createdAt: new Date().toISOString(),
-      status: 'در حال بررسی',
+        quantity: item.quantity,
+      })),
       customer,
-      items: itemSnapshots,
-      subtotal,
       discountCode: discountRule ? discountRule.code : null,
-      discountAmount,
-      totalAmount,
-      payment: paymentInfo,
-      shipping: shippingInfo,
-    };
+      shippingMethodId: shippingInfo.methodId,
+      payment: {
+        methodId: paymentInfo.methodId,
+        receiptRef: paymentInfo.receiptRef,
+        receiptImageUrl: paymentInfo.receiptImageUrl,
+      },
+    });
 
-    // Deduct stock persistently (both variant-level overrides and fallback total stock)
-    setStoredProducts((prev) =>
-      prev.map((product) => {
-        const deductedFallback = fallbackQtyByProductId.get(product.id) ?? 0;
-        const deductedVariants = variantDeductions.get(product.id);
-        if (!deductedFallback && !deductedVariants) return product;
-
-        const nextVariantStocks = deductedVariants
-          ? { ...(product.variantStocks ?? {}) }
-          : product.variantStocks;
-        if (deductedVariants && nextVariantStocks) {
-          for (const [vKey, qty] of deductedVariants.entries()) {
-            const current = nextVariantStocks[vKey] ?? 0;
-            nextVariantStocks[vKey] = Math.max(0, current - qty);
-          }
-        }
-
-        return {
-          ...product,
-          stock: Math.max(0, product.stock - deductedFallback),
-          variantStocks: nextVariantStocks,
-        };
-      })
-    );
-
-    // Increment discount code usage counter if a code was used
-    if (discountRule) {
-      setDiscountCodes((prev) =>
-        prev.map((rule) =>
-          rule.code.toUpperCase() === discountRule.code.toUpperCase()
-            ? { ...rule, usedCount: (rule.usedCount ?? 0) + 1 }
-            : rule
-        )
-      );
+    const newOrder = res.order;
+    setSavedOrderRefs((prev) => {
+      const next = [
+        { trackingCode: newOrder.trackingCode, mobile: customer.mobile },
+        ...prev.filter((r) => r.trackingCode !== newOrder.trackingCode),
+      ];
+      return next.slice(0, 30);
+    });
+    setGuestOrders((prev) => [
+      newOrder,
+      ...prev.filter((o) => o.id !== newOrder.id),
+    ]);
+    if (currentUser) {
+      setUserOrders((prev) => [
+        newOrder,
+        ...prev.filter((o) => o.id !== newOrder.id),
+      ]);
     }
-
-    // Save new order at top of My Orders list & clear cart
-    setOrders((prev) => [newOrder, ...prev]);
     setCart([]);
-    setToastMessage(`سفارش شما با کد رهگیری ${newOrder.trackingCode} ثبت شد.`);
-
+    await refreshPublicStore();
+    setToastMessage(
+      `سفارش شما با کد رهگیری ${newOrder.trackingCode} روی سرور ثبت شد.`
+    );
     return newOrder;
   };
 
-  // Admin Handlers with strict state consistency
-  const handleSaveProduct = (savedProduct: Product) => {
-    setStoredProducts((prev) => {
-      const exists = prev.some((p) => p.id === savedProduct.id);
-      if (exists) {
-        return prev.map((p) => (p.id === savedProduct.id ? savedProduct : p));
-      }
-      return [savedProduct, ...prev];
+  const handleTrackOrder = async (
+    trackingCode: string,
+    mobile: string
+  ): Promise<Order> => {
+    const res = await storeApi.trackOrder(trackingCode, mobile);
+    const found = res.order;
+    setSavedOrderRefs((prev) => {
+      if (prev.some((r) => r.trackingCode === found.trackingCode)) return prev;
+      return [{ trackingCode: found.trackingCode, mobile }, ...prev].slice(
+        0,
+        30
+      );
     });
-
-    // Keep cart synchronized with new variant/total stock caps
-    setCart((prev) =>
-      prev
-        .map((item) => {
-          if (item.productId !== savedProduct.id) return item;
-          const cap = getEffectiveStock(
-            savedProduct,
-            item.colorName,
-            item.selectedModel
-          );
-          if (cap <= 0) return null;
-          const clampedQty = Math.min(cap, item.quantity);
-          return clampedQty > 0 ? { ...item, quantity: clampedQty } : null;
-        })
-        .filter((item): item is CartItem => item !== null)
-    );
-
-    // Clear stale selected swatch if admin edited palette
-    setSelectedColors((prev) => {
-      const next = { ...prev };
-      const active = next[savedProduct.id];
-      if (active && !savedProduct.colors.some((c) => c.name === active.name)) {
-        delete next[savedProduct.id];
-      }
-      return next;
-    });
-
-    setToastMessage(`محصول «${savedProduct.name}» ذخیره شد.`);
-  };
-
-  const handleDeleteProduct = (productId: string) => {
-    setStoredProducts((prev) => prev.filter((p) => p.id !== productId));
-    setCart((prev) => prev.filter((item) => item.productId !== productId));
-    setWishlistIds((prev) => prev.filter((id) => id !== productId));
-    setSelectedColors((prev) => {
-      const next = { ...prev };
-      delete next[productId];
-      return next;
-    });
-    setToastMessage('محصول از فروشگاه حذف شد.');
+    setGuestOrders((prev) => [
+      found,
+      ...prev.filter((o) => o.id !== found.id),
+    ]);
+    return found;
   };
 
   const handleToggleWishlist = (productId: string) => {
@@ -1124,112 +778,231 @@ export default function App() {
   };
 
   const handleSubmitReview = (review: ProductReview) => {
-    setReviews((prev) => [review, ...prev]);
-    setToastMessage('دیدگاه شما ثبت شد و پس از تایید نمایش داده می‌شود.');
-  };
-
-  const handleUpdateReviewStatus = (reviewId: string, status: ReviewStatus) => {
-    setReviews((prev) =>
-      prev.map((r) => (r.id === reviewId ? { ...r, status } : r))
-    );
-    const label =
-      status === 'approved'
-        ? 'تایید'
-        : status === 'rejected'
-        ? 'رد'
-        : 'در انتظار تایید';
-    setToastMessage(`وضعیت دیدگاه به «${label}» تغییر کرد.`);
-  };
-
-  const handleDeleteReview = (reviewId: string) => {
-    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
-    setToastMessage('دیدگاه حذف شد.');
+    void storeApi
+      .submitReview({
+        productId: review.productId,
+        authorName: review.authorName,
+        rating: review.rating,
+        comment: review.comment,
+      })
+      .then(() => {
+        setToastMessage('دیدگاه شما روی سرور ثبت شد و پس از تایید نمایش داده می‌شود.');
+      })
+      .catch((err) => showErrorToast(err, 'خطا در ثبت دیدگاه.'));
   };
 
   const handleSubmitStockAlert = (alert: StockAlert) => {
-    setStockAlerts((prev) => {
-      const duplicate = prev.some(
-        (a) =>
-          a.productId === alert.productId &&
-          a.colorName === alert.colorName &&
-          a.selectedModel === alert.selectedModel &&
-          a.mobile === alert.mobile
-      );
-      if (duplicate) return prev;
-      return [alert, ...prev];
-    });
-    setToastMessage('درخواست اطلاع‌رسانی موجودی ثبت شد.');
+    void storeApi
+      .submitStockAlert({
+        productId: alert.productId,
+        colorName: alert.colorName,
+        selectedModel: alert.selectedModel,
+        mobile: alert.mobile,
+      })
+      .then(() => {
+        setToastMessage('درخواست اطلاع‌رسانی موجودی روی سرور ثبت شد.');
+      })
+      .catch((err) => showErrorToast(err, 'خطا در ثبت درخواست.'));
   };
 
-  const handleDeleteStockAlert = (alertId: string) => {
-    setStockAlerts((prev) => prev.filter((a) => a.id !== alertId));
-    setToastMessage('درخواست اطلاع‌رسانی حذف شد.');
+  // Customer Auth Helpers
+  const hydrateUserOrders = async () => {
+    try {
+      const me = await authApi.getMe();
+      setCurrentUser(me.user);
+      setUserOrders(me.orders);
+    } catch {
+      // Ignore
+    }
+  };
+
+  // Admin Server-Backed Handlers
+  const handleSaveProduct = (savedProduct: Product) => {
+    void adminApi
+      .saveProduct(savedProduct)
+      .then((res) => {
+        setProducts(res.products);
+        setCart((prev) =>
+          prev
+            .map((item) => {
+              if (item.productId !== savedProduct.id) return item;
+              const cap = getEffectiveStock(
+                savedProduct,
+                item.colorName,
+                item.selectedModel
+              );
+              if (cap <= 0) return null;
+              return { ...item, quantity: Math.min(cap, item.quantity) };
+            })
+            .filter((item): item is CartItem => item !== null)
+        );
+        setSelectedColors((prev) => {
+          const next = { ...prev };
+          const active = next[savedProduct.id];
+          if (
+            active &&
+            !savedProduct.colors.some((c) => c.name === active.name)
+          ) {
+            delete next[savedProduct.id];
+          }
+          return next;
+        });
+        setToastMessage(`محصول «${savedProduct.name}» در دیتابیس سرور ذخیره شد.`);
+      })
+      .catch((err) => showErrorToast(err, 'خطا در ذخیره محصول.'));
+  };
+
+  const handleDeleteProduct = (productId: string) => {
+    void adminApi
+      .deleteProduct(productId)
+      .then((res) => {
+        setProducts(res.products);
+        setCart((prev) => prev.filter((item) => item.productId !== productId));
+        setWishlistIds((prev) => prev.filter((id) => id !== productId));
+        setToastMessage('محصول از دیتابیس سرور حذف شد.');
+      })
+      .catch((err) => showErrorToast(err, 'خطا در حذف محصول.'));
+  };
+
+  const handleAddSubcategory = (categoryId: CategoryId, name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const nextCategories = categories.map((cat) => {
+      if (cat.id !== categoryId) return cat;
+      const current = cat.subcategories ?? [];
+      if (current.includes(clean)) return cat;
+      return { ...cat, subcategories: [...current, clean] };
+    });
+    void adminApi
+      .saveCategories(nextCategories)
+      .then((res) => {
+        setCategories(res.categories);
+        setToastMessage(`زیرمجموعه «${clean}» در سرور ذخیره شد.`);
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleRemoveSubcategory = (categoryId: CategoryId, name: string) => {
+    const nextCategories = categories.map((cat) => {
+      if (cat.id !== categoryId) return cat;
+      return {
+        ...cat,
+        subcategories: (cat.subcategories ?? []).filter((sub) => sub !== name),
+      };
+    });
+    void adminApi
+      .saveCategories(nextCategories)
+      .then((res) => {
+        setCategories(res.categories);
+        if (activeCategory === categoryId && customSubcategory === name) {
+          setCustomSubcategory(null);
+        }
+        setToastMessage(`زیرمجموعه «${name}» حذف شد.`);
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleResetMenu = () => {
+    void adminApi
+      .saveCategories(STORE_CATEGORIES)
+      .then((res) => {
+        setCategories(res.categories);
+        setCustomSubcategory(null);
+        setToastMessage('منو به حالت پیش‌فرض بازگردانده شد.');
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleUpdateOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
-    setOrders((prev) =>
-      prev.map((order) =>
-        order.id === orderId ? { ...order, status: nextStatus } : order
-      )
-    );
-    setToastMessage(`وضعیت سفارش به «${nextStatus}» تغییر کرد.`);
+    void adminApi
+      .updateOrderStatus(orderId, nextStatus)
+      .then((res) => {
+        setAdminOrders(res.orders);
+        setToastMessage(`وضعیت سفارش به «${nextStatus}» تغییر کرد.`);
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleUpdateOrderPostalTracking = (
     orderId: string,
     postalCode: string
   ) => {
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const baseShipping: OrderShippingInfo = order.shipping ?? {
-          methodId: 'pishtaz',
-          methodTitle: 'پست پیشتاز',
-          cost: 0,
-          isFree: true,
-        };
-        return {
-          ...order,
-          shipping: {
-            ...baseShipping,
-            postalTrackingCode: postalCode || undefined,
-          },
-        };
+    void adminApi
+      .updateOrderPostal(orderId, postalCode)
+      .then((res) => {
+        setAdminOrders(res.orders);
+        setToastMessage(
+          postalCode
+            ? 'کد رهگیری پستی / تیپاکس روی سرور ثبت شد.'
+            : 'کد رهگیری پستی پاک شد.'
+        );
       })
-    );
-    setToastMessage(
-      postalCode
-        ? 'کد رهگیری پستی / تیپاکس برای سفارش ثبت شد.'
-        : 'کد رهگیری پستی سفارش پاک شد.'
-    );
+      .catch((err) => showErrorToast(err));
   };
 
-  const handleSaveDiscountCode = (rule: DiscountRule, originalCode?: string) => {
-    setDiscountCodes((prev) => {
-      if (originalCode) {
-        return prev.map((item) =>
-          item.code.toUpperCase() === originalCode.toUpperCase() ? rule : item
-        );
-      }
-      return [rule, ...prev];
-    });
-    setToastMessage(`کد تخفیف «${rule.code}» ذخیره شد.`);
+  const handleUpdateReviewStatus = (reviewId: string, status: ReviewStatus) => {
+    void adminApi
+      .updateReviewStatus(reviewId, status)
+      .then((res) => {
+        setAdminReviews(res.reviews);
+        setApprovedReviews(res.reviews.filter((r) => r.status === 'approved'));
+        setToastMessage('وضعیت دیدگاه به‌روزرسانی شد.');
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleDeleteReview = (reviewId: string) => {
+    void adminApi
+      .deleteReview(reviewId)
+      .then((res) => {
+        setAdminReviews(res.reviews);
+        setApprovedReviews(res.reviews.filter((r) => r.status === 'approved'));
+        setToastMessage('دیدگاه حذف شد.');
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleDeleteStockAlert = (alertId: string) => {
+    void adminApi
+      .deleteStockAlert(alertId)
+      .then((res) => {
+        setStockAlerts(res.stockAlerts);
+        setToastMessage('درخواست اطلاع‌رسانی حذف شد.');
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleSaveDiscountCode = (
+    rule: DiscountRule,
+    originalCode?: string
+  ) => {
+    void adminApi
+      .saveCoupon(rule, originalCode)
+      .then((res) => {
+        setDiscountCodes(res.discountCodes);
+        setToastMessage(`کد تخفیف «${rule.code}» در سرور ذخیره شد.`);
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleToggleDiscountCode = (code: string) => {
-    setDiscountCodes((prev) =>
-      prev.map((item) =>
-        item.code === code
-          ? { ...item, enabled: item.enabled === false ? true : false }
-          : item
-      )
-    );
-    setToastMessage(`وضعیت کد «${code}» به‌روزرسانی شد.`);
+    void adminApi
+      .toggleCoupon(code)
+      .then((res) => {
+        setDiscountCodes(res.discountCodes);
+        setToastMessage(`وضعیت کد «${code}» به‌روزرسانی شد.`);
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleDeleteDiscountCode = (code: string) => {
-    setDiscountCodes((prev) => prev.filter((item) => item.code !== code));
-    setToastMessage(`کد تخفیف «${code}» حذف شد.`);
+    void adminApi
+      .deleteCoupon(code)
+      .then((res) => {
+        setDiscountCodes(res.discountCodes);
+        setToastMessage(`کد تخفیف «${code}» حذف شد.`);
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleBulkUpdatePrices = (
@@ -1239,44 +1012,27 @@ export default function App() {
     roundToThousand: boolean,
     includeOriginalPrice: boolean
   ) => {
-    const factor =
-      direction === 'increase'
-        ? 1 + percent / 100
-        : Math.max(0.05, 1 - percent / 100);
-    const applyPrice = (raw: number) => {
-      let next = Math.round(raw * factor);
-      if (roundToThousand) {
-        next = Math.round(next / 1000) * 1000;
-      }
-      return Math.max(1000, next);
-    };
-
-    setStoredProducts((prev) =>
-      prev.map((product) => {
-        if (categoryId !== 'all' && product.category !== categoryId) {
-          return product;
-        }
-        return {
-          ...product,
-          price: applyPrice(product.price),
-          originalPrice:
-            includeOriginalPrice &&
-            typeof product.originalPrice === 'number' &&
-            product.originalPrice > 0
-              ? applyPrice(product.originalPrice)
-              : product.originalPrice,
-        };
+    void adminApi
+      .bulkUpdatePrices({
+        categoryId,
+        direction,
+        percent,
+        roundToThousand,
+        includeOriginalPrice,
       })
-    );
-    setToastMessage('تغییر گروهی قیمت‌ها با موفقیت انجام شد.');
+      .then((res) => {
+        setProducts(res.products);
+        setToastMessage('تغییر گروهی قیمت‌ها در سرور انجام شد.');
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleExportBackup = (): StoreBackupPayload => ({
     version: 1,
     exportedAt: new Date().toISOString(),
-    products: storedProducts,
+    products,
     categories,
-    orders,
+    orders: adminOrders,
     discountCodes,
     shippingSettings,
     heroBanner,
@@ -1284,61 +1040,45 @@ export default function App() {
     enabledPaymentIds,
     cardToCardInfo,
     gatewayConfigs,
-    reviews,
+    reviews: adminReviews,
     stockAlerts,
     wishlistIds,
   });
 
   const handleRestoreBackup = (payload: StoreBackupPayload) => {
-    if (isValidProductsArray(payload.products)) {
-      setStoredProducts(payload.products);
-    }
-    if (isValidCategoriesArray(payload.categories)) {
-      setCategories(payload.categories);
-    }
-    if (isValidOrdersArray(payload.orders)) {
-      setOrders(payload.orders);
-    }
-    if (isValidDiscountCodesArray(payload.discountCodes)) {
-      setDiscountCodes(payload.discountCodes);
-    }
-    if (isValidShippingSettings(payload.shippingSettings)) {
-      setShippingSettings(payload.shippingSettings);
-    }
-    if (isValidHeroBanner(payload.heroBanner)) {
-      setHeroBanner(payload.heroBanner);
-    }
-    if (isValidFooterSettings(payload.footerSettings)) {
-      setFooterSettings(payload.footerSettings);
-    }
-    if (isValidPaymentIds(payload.enabledPaymentIds)) {
-      setEnabledPaymentIds(payload.enabledPaymentIds);
-    }
-    if (isValidCardInfo(payload.cardToCardInfo)) {
-      setCardToCardInfo(payload.cardToCardInfo);
-    }
-    if (isValidGatewayConfigs(payload.gatewayConfigs)) {
-      setGatewayConfigs(payload.gatewayConfigs);
-    }
-    if (isValidReviewsArray(payload.reviews)) {
-      setReviews(payload.reviews);
-    }
-    if (isValidStockAlertsArray(payload.stockAlerts)) {
-      setStockAlerts(payload.stockAlerts);
-    }
-    if (isValidWishlistArray(payload.wishlistIds)) {
-      setWishlistIds(payload.wishlistIds);
-    }
-    setCart([]);
-    setSelectedColors({});
-    setToastMessage('کل اطلاعات فروشگاه از فایل پشتیبان بازیابی شد.');
+    void adminApi
+      .restoreBackup(payload)
+      .then((res) => {
+        setProducts(res.products);
+        setCategories(res.categories);
+        setAdminOrders(res.orders);
+        setAdminReviews(res.reviews);
+        setApprovedReviews(res.approvedReviews);
+        setStockAlerts(res.stockAlerts);
+        setDiscountCodes(res.discountCodes);
+        setShippingSettings(res.shippingSettings);
+        setHeroBanner(res.heroBanner);
+        setFooterSettings(res.footerSettings);
+        setEnabledPaymentIds(res.enabledPaymentIds);
+        setCardToCardInfo(res.cardToCardInfo);
+        setGatewayConfigs(res.gatewayConfigs);
+        setCart([]);
+        setSelectedColors({});
+        setToastMessage('کل اطلاعات فروشگاه در سرور بازیابی شد.');
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleResetDemoProducts = () => {
-    setStoredProducts(INITIAL_PRODUCTS);
-    setSelectedColors({});
-    setCart([]);
-    setToastMessage('فهرست محصولات به حالت اولیه بازگردانده شد.');
+    void adminApi
+      .resetProducts()
+      .then((res) => {
+        setProducts(res.products);
+        setSelectedColors({});
+        setCart([]);
+        setToastMessage('فهرست محصولات روی سرور به حالت اولیه بازگردانده شد.');
+      })
+      .catch((err) => showErrorToast(err));
   };
 
   const handleResetFilters = () => {
@@ -1366,11 +1106,15 @@ export default function App() {
           onClose={() => navigate({ name: 'home' })}
           products={products}
           categories={categories}
-          orders={orders}
-          adminPassword={adminPassword}
-          onChangePassword={(nextPass) => {
-            setAdminPassword(nextPass);
-            setToastMessage('رمز عبور پنل مدیریت به‌روزرسانی شد.');
+          orders={adminOrders}
+          isAuthenticated={isAdminAuthenticated}
+          onAuthenticated={refreshAdminState}
+          onLogout={() => {
+            setIsAdminAuthenticated(false);
+            setAdminOrders([]);
+            setAdminReviews([]);
+            setStockAlerts([]);
+            setDiscountCodes([]);
           }}
           onSaveProduct={handleSaveProduct}
           onDeleteProduct={handleDeleteProduct}
@@ -1387,49 +1131,68 @@ export default function App() {
               setToastMessage('حداقل یک روش پرداخت باید فعال بماند.');
               return;
             }
-            setEnabledPaymentIds((prev) => {
-              if (prev.includes(id)) {
-                if (prev.length <= 1) return prev;
-                return prev.filter((item) => item !== id);
-              }
-              return [...prev, id];
-            });
-            if (target) {
-              setToastMessage(
-                wasEnabled
-                  ? `«${target.title}» غیرفعال شد.`
-                  : `«${target.title}» فعال شد.`
-              );
-            }
+            const nextIds = wasEnabled
+              ? enabledPaymentIds.filter((item) => item !== id)
+              : [...enabledPaymentIds, id];
+            void adminApi
+              .savePaymentMethods(nextIds)
+              .then((res) => {
+                setEnabledPaymentIds(res.enabledPaymentIds);
+                if (target) {
+                  setToastMessage(
+                    wasEnabled
+                      ? `«${target.title}» غیرفعال شد.`
+                      : `«${target.title}» فعال شد.`
+                  );
+                }
+              })
+              .catch((err) => showErrorToast(err));
           }}
           cardToCardInfo={cardToCardInfo}
           onUpdateCardToCardInfo={(next) => {
-            setCardToCardInfo(next);
-            setToastMessage('اطلاعات حساب کارت‌به‌کارت به‌روزرسانی شد.');
+            void adminApi
+              .saveCardInfo(next)
+              .then((res) => {
+                setCardToCardInfo(res.cardToCardInfo);
+                setToastMessage('اطلاعات حساب کارت‌به‌کارت روی سرور ذخیره شد.');
+              })
+              .catch((err) => showErrorToast(err));
           }}
           gatewayConfigs={gatewayConfigs}
-          onUpdateGatewayConfig={(id, nextConfig) => {
-            setGatewayConfigs((prev) => ({
-              ...prev,
-              [id]: nextConfig,
-            }));
-            const target = PAYMENT_METHODS.find((m) => m.id === id);
-            setToastMessage(
-              target
-                ? `تنظیمات «${target.title}» ذخیره شد.`
-                : 'تنظیمات درگاه ذخیره شد.'
-            );
+          onUpdateGatewayConfig={(id, nextConfig: GatewayConfig) => {
+            void adminApi
+              .saveGatewayConfig(id, nextConfig)
+              .then((res) => {
+                setGatewayConfigs(res.gatewayConfigs);
+                const target = PAYMENT_METHODS.find((m) => m.id === id);
+                setToastMessage(
+                  target
+                    ? `تنظیمات «${target.title}» روی سرور ذخیره شد.`
+                    : 'تنظیمات درگاه ذخیره شد.'
+                );
+              })
+              .catch((err) => showErrorToast(err));
           }}
           footerSettings={footerSettings}
           onUpdateFooterSettings={(next) => {
-            setFooterSettings(next);
-            setToastMessage('تنظیمات فوتر و اطلاعات تماس ذخیره شد.');
+            void adminApi
+              .saveFooter(next)
+              .then((res) => {
+                setFooterSettings(res.footerSettings);
+                setToastMessage('تنظیمات فوتر و تماس روی سرور ذخیره شد.');
+              })
+              .catch((err) => showErrorToast(err));
           }}
           onResetFooterSettings={() => {
-            setFooterSettings(DEFAULT_FOOTER_SETTINGS);
-            setToastMessage('تنظیمات فوتر به حالت پیش‌فرض بازگردانده شد.');
+            void adminApi
+              .saveFooter(DEFAULT_FOOTER_SETTINGS)
+              .then((res) => {
+                setFooterSettings(res.footerSettings);
+                setToastMessage('تنظیمات فوتر به حالت پیش‌فرض بازگردانده شد.');
+              })
+              .catch((err) => showErrorToast(err));
           }}
-          reviews={reviews}
+          reviews={adminReviews}
           stockAlerts={stockAlerts}
           onUpdateReviewStatus={handleUpdateReviewStatus}
           onDeleteReview={handleDeleteReview}
@@ -1440,14 +1203,24 @@ export default function App() {
           onDeleteDiscountCode={handleDeleteDiscountCode}
           shippingSettings={shippingSettings}
           onSaveShippingSettings={(next) => {
-            setShippingSettings(next);
-            setToastMessage('تنظیمات روش‌های ارسال ذخیره شد.');
+            void adminApi
+              .saveShipping(next)
+              .then((res) => {
+                setShippingSettings(res.shippingSettings);
+                setToastMessage('تنظیمات روش‌های ارسال روی سرور ذخیره شد.');
+              })
+              .catch((err) => showErrorToast(err));
           }}
           onUpdateOrderPostalTracking={handleUpdateOrderPostalTracking}
           heroBanner={heroBanner}
           onSaveHeroBanner={(next) => {
-            setHeroBanner(next);
-            setToastMessage('بنر اصلی صفحه اول به‌روزرسانی شد.');
+            void adminApi
+              .saveHeroBanner(next)
+              .then((res) => {
+                setHeroBanner(res.heroBanner);
+                setToastMessage('بنر اصلی صفحه اول روی سرور به‌روزرسانی شد.');
+              })
+              .catch((err) => showErrorToast(err));
           }}
           onBulkUpdatePrices={handleBulkUpdatePrices}
           onExportBackup={handleExportBackup}
@@ -1483,7 +1256,7 @@ export default function App() {
           }
         }}
         cartCount={totalCartCount}
-        ordersCount={orders.length}
+        ordersCount={customerVisibleOrders.length}
         currentUser={currentUser}
         categories={categories}
         activeCategory={activeCategory}
@@ -1514,10 +1287,8 @@ export default function App() {
             wishlistIds={wishlistIds}
             approvedReviews={
               activeProduct
-                ? reviews.filter(
-                    (r) =>
-                      r.productId === activeProduct.id &&
-                      r.status === 'approved'
+                ? approvedReviews.filter(
+                    (r) => r.productId === activeProduct.id
                   )
                 : []
             }
@@ -1544,7 +1315,8 @@ export default function App() {
 
         {route.name === 'orders' && (
           <OrdersPage
-            orders={orders}
+            orders={customerVisibleOrders}
+            onTrackOrder={handleTrackOrder}
             onBackHome={() => navigate({ name: 'home' })}
           />
         )}
@@ -1559,15 +1331,15 @@ export default function App() {
 
         {route.name === 'auth' && (
           <AuthPage
-            users={users}
             onRegisterSuccess={(newUser) => {
-              setUsers((prev) => [newUser, ...prev]);
-              setCurrentUserId(newUser.id);
+              setCurrentUser(newUser);
+              void hydrateUserOrders();
               setToastMessage(`خوش آمدید، ${newUser.fullName}!`);
               navigate({ name: 'account' });
             }}
             onLoginSuccess={(user) => {
-              setCurrentUserId(user.id);
+              setCurrentUser(user);
+              void hydrateUserOrders();
               setToastMessage(`سلام ${user.fullName}، با موفقیت وارد شدید.`);
               navigate({ name: 'account' });
             }}
@@ -1579,8 +1351,8 @@ export default function App() {
           (currentUser ? (
             <AccountPage
               user={currentUser}
-              ordersCount={orders.length}
-              latestOrder={orders[0] ?? null}
+              ordersCount={customerVisibleOrders.length}
+              latestOrder={customerVisibleOrders[0] ?? null}
               wishlistedProducts={wishlistedProducts}
               onToggleWishlist={handleToggleWishlist}
               onOpenProduct={(target) =>
@@ -1589,14 +1361,19 @@ export default function App() {
                   productId: getProductRouteId(target),
                 })
               }
-              onUpdateProfile={(nextUser) => {
-                setUsers((prev) =>
-                  prev.map((u) => (u.id === nextUser.id ? nextUser : u))
-                );
-                setToastMessage('اطلاعات حساب کاربری به‌روزرسانی شد.');
+              onUpdateProfile={async (payload) => {
+                const res = await authApi.updateProfile(payload);
+                setCurrentUser(res.user);
+                setToastMessage('اطلاعات حساب کاربری روی سرور ذخیره شد.');
+              }}
+              onChangePassword={async (newPassword) => {
+                await authApi.changePassword(newPassword);
+                setToastMessage('رمز عبور حساب کاربری تغییر کرد.');
               }}
               onLogout={() => {
-                setCurrentUserId(null);
+                void authApi.logout();
+                setCurrentUser(null);
+                setUserOrders([]);
                 setToastMessage('از حساب کاربری خارج شدید.');
                 navigate({ name: 'home' });
               }}
@@ -1605,15 +1382,15 @@ export default function App() {
             />
           ) : (
             <AuthPage
-              users={users}
               onRegisterSuccess={(newUser) => {
-                setUsers((prev) => [newUser, ...prev]);
-                setCurrentUserId(newUser.id);
+                setCurrentUser(newUser);
+                void hydrateUserOrders();
                 setToastMessage(`خوش آمدید، ${newUser.fullName}!`);
                 navigate({ name: 'account' });
               }}
               onLoginSuccess={(user) => {
-                setCurrentUserId(user.id);
+                setCurrentUser(user);
+                void hydrateUserOrders();
                 setToastMessage(`سلام ${user.fullName}، با موفقیت وارد شدید.`);
                 navigate({ name: 'account' });
               }}
@@ -1744,7 +1521,7 @@ export default function App() {
         products={products}
         enabledPaymentIds={enabledPaymentIds}
         cardToCardInfo={cardToCardInfo}
-        discountCodes={discountCodes}
+        discountCodes={[]}
         shippingSettings={shippingSettings}
         currentUser={currentUser}
         onUpdateQuantity={handleUpdateCartQuantity}
@@ -1757,7 +1534,6 @@ export default function App() {
       <FloatingSupportWidget footerSettings={footerSettings} />
       <OfflineIndicator />
 
-      {/* Feedback Toast */}
       {toastMessage && (
         <div
           role="status"

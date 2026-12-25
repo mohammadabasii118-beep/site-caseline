@@ -7,8 +7,8 @@ import {
   LogOut,
   UserRound,
 } from 'lucide-react';
-import type { Order, Product, UserAccount } from '../types/store';
-import { generateSalt, hashPassword } from '../utils/auth';
+import type { Order, Product } from '../types/store';
+import type { PublicUserAccount } from '../utils/api';
 import {
   formatPriceToman,
   toEnglishDigits,
@@ -17,13 +17,18 @@ import {
 import { ProductVisual } from './ProductVisual';
 
 interface AccountPageProps {
-  user: UserAccount;
+  user: PublicUserAccount;
   ordersCount: number;
   latestOrder: Order | null;
   wishlistedProducts: Product[];
   onToggleWishlist: (productId: string) => void;
   onOpenProduct: (product: Product) => void;
-  onUpdateProfile: (nextUser: UserAccount) => void;
+  onUpdateProfile: (payload: {
+    fullName: string;
+    defaultAddress?: string;
+    defaultPostalCode?: string;
+  }) => Promise<void>;
+  onChangePassword: (newPassword: string) => Promise<void>;
   onLogout: () => void;
   onOpenOrders: () => void;
   onBackHome: () => void;
@@ -37,6 +42,7 @@ export function AccountPage({
   onToggleWishlist,
   onOpenProduct,
   onUpdateProfile,
+  onChangePassword,
   onLogout,
   onOpenOrders,
   onBackHome,
@@ -66,7 +72,7 @@ export function AccountPage({
     setDefaultPostalCode(user.defaultPostalCode ?? '');
   }, [user]);
 
-  const handleSaveProfile = (event: FormEvent) => {
+  const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
     const cleanName = fullName.trim();
     if (cleanName.length < 3) {
@@ -85,16 +91,25 @@ export function AccountPage({
       return;
     }
 
-    onUpdateProfile({
-      ...user,
-      fullName: cleanName,
-      defaultAddress: defaultAddress.trim(),
-      defaultPostalCode: cleanPostal,
-    });
-    setProfileMsg({
-      type: 'success',
-      text: 'مشخصات حساب شما ذخیره شد و در ثبت سفارش بعدی به‌صورت خودکار پر می‌شود.',
-    });
+    try {
+      await onUpdateProfile({
+        fullName: cleanName,
+        defaultAddress: defaultAddress.trim(),
+        defaultPostalCode: cleanPostal,
+      });
+      setProfileMsg({
+        type: 'success',
+        text: 'مشخصات حساب شما روی سرور ذخیره شد و در ثبت سفارش بعدی به‌صورت خودکار پر می‌شود.',
+      });
+    } catch (err) {
+      setProfileMsg({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در ذخیره اطلاعات حساب کاربری.',
+      });
+    }
   };
 
   const handlePasswordChange = async (event: FormEvent) => {
@@ -114,19 +129,21 @@ export function AccountPage({
       return;
     }
 
-    const salt = generateSalt();
-    const passwordHash = await hashPassword(newPassword, salt);
-    onUpdateProfile({
-      ...user,
-      passwordSalt: salt,
-      passwordHash,
-    });
-    setNewPassword('');
-    setConfirmPassword('');
-    setPasswordMsg({
-      type: 'success',
-      text: 'رمز عبور حساب شما با موفقیت تغییر کرد.',
-    });
+    try {
+      await onChangePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMsg({
+        type: 'success',
+        text: 'رمز عبور حساب شما با موفقیت روی سرور تغییر کرد.',
+      });
+    } catch (err) {
+      setPasswordMsg({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'خطا در تغییر رمز عبور.',
+      });
+    }
   };
 
   return (

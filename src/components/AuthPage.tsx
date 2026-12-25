@@ -6,23 +6,20 @@ import {
   EyeOff,
   UserRound,
 } from 'lucide-react';
-import type { UserAccount } from '../types/store';
-import { generateSalt, hashPassword } from '../utils/auth';
+import { authApi, type PublicUserAccount } from '../utils/api';
 import { toEnglishDigits } from '../utils/format';
 
 type AuthMode = 'login' | 'register';
 
 interface AuthPageProps {
-  users: UserAccount[];
-  onRegisterSuccess: (user: UserAccount) => void;
-  onLoginSuccess: (user: UserAccount) => void;
+  onRegisterSuccess: (user: PublicUserAccount) => void;
+  onLoginSuccess: (user: PublicUserAccount) => void;
   onBackHome: () => void;
 }
 
 const IRAN_MOBILE_REGEX = /^09\d{9}$/;
 
 export function AuthPage({
-  users,
   onRegisterSuccess,
   onLoginSuccess,
   onBackHome,
@@ -68,27 +65,20 @@ export function AuthPage({
         return;
       }
 
-      const duplicate = users.find((u) => u.mobile === normalizedMobile);
-      if (duplicate) {
-        setError(
-          'این شماره موبایل قبلاً ثبت‌نام کرده است. لطفاً از تب «ورود» وارد شوید.'
-        );
-        return;
-      }
-
       setIsSubmitting(true);
       try {
-        const salt = generateSalt();
-        const passwordHash = await hashPassword(password, salt);
-        const newUser: UserAccount = {
-          id: `user-${Date.now()}`,
+        const res = await authApi.register({
           fullName: cleanName,
           mobile: normalizedMobile,
-          passwordHash,
-          passwordSalt: salt,
-          createdAt: new Date().toISOString(),
-        };
-        onRegisterSuccess(newUser);
+          password,
+        });
+        onRegisterSuccess(res.user);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'خطا در ثبت‌نام. لطفاً دوباره تلاش کنید.'
+        );
       } finally {
         setIsSubmitting(false);
       }
@@ -101,22 +91,19 @@ export function AuthPage({
       return;
     }
 
-    const foundUser = users.find((u) => u.mobile === normalizedMobile);
-    if (!foundUser) {
-      setError(
-        'حسابی با این شماره موبایل پیدا نشد. می‌توانید از تب «ثبت‌نام» حساب بسازید.'
-      );
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      const inputHash = await hashPassword(password, foundUser.passwordSalt);
-      if (inputHash !== foundUser.passwordHash) {
-        setError('شماره موبایل یا رمز عبور اشتباه است.');
-        return;
-      }
-      onLoginSuccess(foundUser);
+      const res = await authApi.login({
+        mobile: normalizedMobile,
+        password,
+      });
+      onLoginSuccess(res.user);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'شماره موبایل یا رمز عبور اشتباه است.'
+      );
     } finally {
       setIsSubmitting(false);
     }

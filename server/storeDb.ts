@@ -1,0 +1,820 @@
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import {
+  calculateDiscountAmount,
+  DISCOUNT_CODES,
+  generateTrackingCode,
+  validateDiscountRule,
+} from '../src/data/discounts.ts';
+import { DEFAULT_FOOTER_SETTINGS } from '../src/data/footerInfo.ts';
+import {
+  INITIAL_PRODUCTS,
+  STORE_CATEGORIES,
+} from '../src/data/initialProducts.ts';
+import {
+  DEFAULT_CARD_TO_CARD_INFO,
+  DEFAULT_ENABLED_PAYMENT_IDS,
+  DEFAULT_GATEWAY_CONFIGS,
+  PAYMENT_METHODS,
+} from '../src/data/paymentMethods.ts';
+import {
+  calculateShippingCost,
+  DEFAULT_HERO_BANNER,
+  DEFAULT_SHIPPING_SETTINGS,
+} from '../src/data/shipping.ts';
+import type {
+  CardToCardSettings,
+  CategoryDefinition,
+  CategoryId,
+  CustomerInfo,
+  DiscountRule,
+  FooterSettings,
+  GatewayConfig,
+  GatewayConfigsMap,
+  HeroBannerSettings,
+  Order,
+  OrderItemSnapshot,
+  OrderPaymentInfo,
+  OrderShippingInfo,
+  OrderStatus,
+  PaymentMethodId,
+  Product,
+  ProductReview,
+  ReviewStatus,
+  ShippingMethodId,
+  ShippingSettings,
+  StockAlert,
+  StoreBackupPayload,
+  UserAccount,
+} from '../src/types/store.ts';
+import { getVariantStockKey } from '../src/utils/productHelpers.ts';
+
+const scrypt = promisify(scryptCb);
+
+export interface ServerAdminAuth {
+  passwordHash: string;
+  passwordSalt: string;
+  updatedAt: string;
+}
+
+export interface ServerOrder extends Order {
+  userId?: string;
+}
+
+export interface ServerDatabaseSchema {
+  version: 1;
+  updatedAt: string;
+  adminAuth: ServerAdminAuth | null;
+  products: Product[];
+  categories: CategoryDefinition[];
+  orders: ServerOrder[];
+  users: UserAccount[];
+  discountCodes: DiscountRule[];
+  shippingSettings: ShippingSettings;
+  heroBanner: HeroBannerSettings;
+  footerSettings: FooterSettings;
+  enabledPaymentIds: PaymentMethodId[];
+  cardToCardInfo: CardToCardSettings;
+  gatewayConfigs: GatewayConfigsMap;
+  reviews: ProductReview[];
+  stockAlerts: StockAlert[];
+}
+
+export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_FILE = path.resolve(DATA_DIR, 'caseline-db.json');
+const DB_TEMP_FILE = path.resolve(DATA_DIR, 'caseline-db.json.tmp');
+
+// Ensure resolved database paths stay strictly inside data/
+function assertSafeDataPath(target: string): void {
+  const resolved = path.resolve(target);
+  if (!resolved.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('مسیر فایل پایگاه داده معتبر نیست.');
+  }
+}
+
+const VALID_PAYMENT_IDS = new Set<PaymentMethodId>(
+  PAYMENT_METHODS.map((m) => m.id)
+);
+
+const VALID_ORDER_STATUSES = new Set<OrderStatus>([
+  'در حال بررسی',
+  'در حال آماده‌سازی',
+  'ارسال شده',
+  'تحویل داده شده',
+]);
+
+const VALID_REVIEW_STATUSES = new Set<ReviewStatus>([
+  'pending',
+  'approved',
+  'rejected',
+]);
+
+const SAFE_IMAGE_DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+export function sanitizeImageUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (SAFE_IMAGE_DATA_URL.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function sanitizeExternalLink(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const candidate = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function sanitizePublicUser(user: UserAccount): PublicUser {
+  const { passwordHash: _h, passwordSalt: _s, ...rest } = user;
+  return rest;
+}
+
+export async function hashSecret(
+  secret: string
+): Promise<{ hash: string; salt: string }> {
+  const salt = randomBytes(16).toString('hex');
+  const derived = (await scrypt(secret, salt, 64)) as Buffer;
+  return { hash: derived.toString('hex'), salt };
+}
+
+export async function verifySecret(
+  candidate: string,
+  expectedHash: string,
+  salt: string
+): Promise<boolean> {
+  if (!candidate || !expectedHash || !salt) return false;
+  const derived = (await scrypt(candidate, salt, 64)) as Buffer;
+  const expectedBuf = Buffer.from(expectedHash, 'hex');
+  if (derived.length !== expectedBuf.length) return false;
+  return timingSafeEqual(derived, expectedBuf);
+}
+
+export function verifyPlaintextConstantTime(
+  candidate: string,
+  expected: string
+): boolean {
+  if (!candidate || !expected) return false;
+  const a = Buffer.from(candidate, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function createInitialDb(): ServerDatabaseSchema {
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    adminAuth: null,
+    products: structuredClone(INITIAL_PRODUCTS),
+    categories: structuredClone(STORE_CATEGORIES),
+    orders: [],
+    users: [],
+    discountCodes: structuredClone(DISCOUNT_CODES),
+    shippingSettings: structuredClone(DEFAULT_SHIPPING_SETTINGS),
+    heroBanner: structuredClone(DEFAULT_HERO_BANNER),
+    footerSettings: structuredClone(DEFAULT_FOOTER_SETTINGS),
+    enabledPaymentIds: structuredClone(DEFAULT_ENABLED_PAYMENT_IDS),
+    cardToCardInfo: structuredClone(DEFAULT_CARD_TO_CARD_INFO),
+    gatewayConfigs: structuredClone(DEFAULT_GATEWAY_CONFIGS),
+    reviews: [],
+    stockAlerts: [],
+  };
+}
+
+let dbCache: ServerDatabaseSchema | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
+async function persistDb(db: ServerDatabaseSchema): Promise<void> {
+  assertSafeDataPath(DB_FILE);
+  assertSafeDataPath(DB_TEMP_FILE);
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  db.updatedAt = new Date().toISOString();
+  const payload = JSON.stringify(db, null, 2);
+  await fs.writeFile(DB_TEMP_FILE, payload, { encoding: 'utf8', mode: 0o600 });
+  await fs.rename(DB_TEMP_FILE, DB_FILE);
+}
+
+export async function loadDb(): Promise<ServerDatabaseSchema> {
+  if (dbCache) return dbCache;
+  assertSafeDataPath(DB_FILE);
+  try {
+    const raw = await fs.readFile(DB_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ServerDatabaseSchema>;
+    const base = createInitialDb();
+    dbCache = {
+      version: 1,
+      updatedAt:
+        typeof parsed.updatedAt === 'string'
+          ? parsed.updatedAt
+          : base.updatedAt,
+      adminAuth:
+        parsed.adminAuth &&
+        typeof parsed.adminAuth.passwordHash === 'string' &&
+        typeof parsed.adminAuth.passwordSalt === 'string'
+          ? parsed.adminAuth
+          : null,
+      products: Array.isArray(parsed.products) ? parsed.products : base.products,
+      categories:
+        Array.isArray(parsed.categories) && parsed.categories.length > 0
+          ? parsed.categories
+          : base.categories,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      discountCodes: Array.isArray(parsed.discountCodes)
+        ? parsed.discountCodes
+        : base.discountCodes,
+      shippingSettings:
+        parsed.shippingSettings &&
+        Array.isArray(parsed.shippingSettings.methods) &&
+        parsed.shippingSettings.methods.length > 0
+          ? parsed.shippingSettings
+          : base.shippingSettings,
+      heroBanner:
+        parsed.heroBanner && typeof parsed.heroBanner.title === 'string'
+          ? parsed.heroBanner
+          : base.heroBanner,
+      footerSettings:
+        parsed.footerSettings && typeof parsed.footerSettings.phone === 'string'
+          ? parsed.footerSettings
+          : base.footerSettings,
+      enabledPaymentIds:
+        Array.isArray(parsed.enabledPaymentIds) &&
+        parsed.enabledPaymentIds.length > 0
+          ? parsed.enabledPaymentIds.filter((id): id is PaymentMethodId =>
+              VALID_PAYMENT_IDS.has(id)
+            )
+          : base.enabledPaymentIds,
+      cardToCardInfo:
+        parsed.cardToCardInfo &&
+        typeof parsed.cardToCardInfo.cardNumber === 'string'
+          ? parsed.cardToCardInfo
+          : base.cardToCardInfo,
+      gatewayConfigs:
+        parsed.gatewayConfigs && typeof parsed.gatewayConfigs === 'object'
+          ? parsed.gatewayConfigs
+          : base.gatewayConfigs,
+      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+      stockAlerts: Array.isArray(parsed.stockAlerts) ? parsed.stockAlerts : [],
+    };
+    if (dbCache.enabledPaymentIds.length === 0) {
+      dbCache.enabledPaymentIds = structuredClone(DEFAULT_ENABLED_PAYMENT_IDS);
+    }
+    return dbCache;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      const initial = createInitialDb();
+      await persistDb(initial);
+      dbCache = initial;
+      return dbCache;
+    }
+    throw err;
+  }
+}
+
+export function mutateDb<T>(
+  mutator: (db: ServerDatabaseSchema) => T | Promise<T>
+): Promise<T> {
+  const run = async (): Promise<T> => {
+    const db = await loadDb();
+    const result = await mutator(db);
+    await persistDb(db);
+    return result;
+  };
+  const next = writeQueue.then(run, run);
+  writeQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+export function getPublicStoreSnapshot(db: ServerDatabaseSchema) {
+  return {
+    products: db.products,
+    categories: db.categories,
+    enabledPaymentIds: db.enabledPaymentIds,
+    cardToCardInfo: db.cardToCardInfo,
+    footerSettings: db.footerSettings,
+    shippingSettings: db.shippingSettings,
+    heroBanner: db.heroBanner,
+    approvedReviews: db.reviews.filter((r) => r.status === 'approved'),
+  };
+}
+
+export function getAdminStateSnapshot(db: ServerDatabaseSchema) {
+  return {
+    orders: db.orders,
+    reviews: db.reviews,
+    stockAlerts: db.stockAlerts,
+    discountCodes: db.discountCodes,
+    gatewayConfigs: db.gatewayConfigs,
+    usersCount: db.users.length,
+    users: db.users.map(sanitizePublicUser),
+  };
+}
+
+export function getBackupPayload(db: ServerDatabaseSchema): StoreBackupPayload {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    products: db.products,
+    categories: db.categories,
+    orders: db.orders,
+    discountCodes: db.discountCodes,
+    shippingSettings: db.shippingSettings,
+    heroBanner: db.heroBanner,
+    footerSettings: db.footerSettings,
+    enabledPaymentIds: db.enabledPaymentIds,
+    cardToCardInfo: db.cardToCardInfo,
+    gatewayConfigs: db.gatewayConfigs,
+    reviews: db.reviews,
+    stockAlerts: db.stockAlerts,
+    wishlistIds: [],
+  };
+}
+
+export function sanitizeProductInput(raw: unknown): Product | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Partial<Product>;
+  const name = typeof p.name === 'string' ? p.name.trim() : '';
+  const description =
+    typeof p.description === 'string' ? p.description.trim() : '';
+  const price =
+    typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0
+      ? Math.round(p.price)
+      : NaN;
+  const stock =
+    typeof p.stock === 'number' && Number.isFinite(p.stock) && p.stock >= 0
+      ? Math.floor(p.stock)
+      : NaN;
+
+  if (!name || !Number.isFinite(price) || !Number.isFinite(stock)) {
+    return null;
+  }
+
+  const validCategory: Exclude<CategoryId, 'all'> =
+    p.category === 'case' ||
+    p.category === 'glass' ||
+    p.category === 'earbuds' ||
+    p.category === 'storage' ||
+    p.category === 'charger'
+      ? p.category
+      : 'case';
+
+  const colors = Array.isArray(p.colors)
+    ? p.colors
+        .filter(
+          (c): c is { name: string; hex: string } =>
+            Boolean(c) &&
+            typeof c.name === 'string' &&
+            c.name.trim().length > 0 &&
+            typeof c.hex === 'string' &&
+            /^#[0-9a-fA-F]{3,8}$/.test(c.hex.trim())
+        )
+        .map((c) => ({ name: c.name.trim(), hex: c.hex.trim() }))
+    : [];
+
+  if (colors.length === 0) return null;
+
+  const compatibleModels = Array.isArray(p.compatibleModels)
+    ? p.compatibleModels
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim())
+    : ['عمومی'];
+
+  if (compatibleModels.length === 0) compatibleModels.push('عمومی');
+
+  const safeImageUrl = sanitizeImageUrl(p.imageUrl);
+  const safeGallery = Array.isArray(p.galleryImages)
+    ? p.galleryImages
+        .map((u) => sanitizeImageUrl(u))
+        .filter((u): u is string => Boolean(u) && u !== safeImageUrl)
+    : [];
+
+  let variantStocks: Record<string, number> | undefined;
+  if (p.variantStocks && typeof p.variantStocks === 'object') {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(p.variantStocks)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        cleaned[k] = Math.floor(v);
+      }
+    }
+    if (Object.keys(cleaned).length > 0) {
+      variantStocks = cleaned;
+    }
+  }
+
+  const originalPrice =
+    typeof p.originalPrice === 'number' &&
+    Number.isFinite(p.originalPrice) &&
+    p.originalPrice > price
+      ? Math.round(p.originalPrice)
+      : undefined;
+
+  return {
+    id:
+      typeof p.id === 'string' && p.id.trim().length > 0
+        ? p.id.trim().slice(0, 80)
+        : `prod-${Date.now()}`,
+    name: name.slice(0, 160),
+    category: validCategory,
+    categoryLabel:
+      typeof p.categoryLabel === 'string' && p.categoryLabel.trim()
+        ? p.categoryLabel.trim().slice(0, 60)
+        : 'لوازم جانبی',
+    price,
+    originalPrice,
+    description: description.slice(0, 1200),
+    fullDescription:
+      typeof p.fullDescription === 'string' && p.fullDescription.trim()
+        ? p.fullDescription.trim().slice(0, 4000)
+        : undefined,
+    features: Array.isArray(p.features)
+      ? p.features
+          .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+          .map((f) => f.trim().slice(0, 200))
+      : ['کیفیت ساخت استاندارد و تست‌شده'],
+    specs: Array.isArray(p.specs)
+      ? p.specs
+          .filter(
+            (s): s is { label: string; value: string } =>
+              Boolean(s) &&
+              typeof s.label === 'string' &&
+              typeof s.value === 'string'
+          )
+          .map((s) => ({
+            label: s.label.trim().slice(0, 80),
+            value: s.value.trim().slice(0, 180),
+          }))
+      : undefined,
+    stock,
+    variantStocks,
+    colors,
+    compatibleModels,
+    createdAt:
+      typeof p.createdAt === 'number' && Number.isFinite(p.createdAt)
+        ? p.createdAt
+        : Date.now(),
+    imageUrl: safeImageUrl,
+    galleryImages: safeGallery.length > 0 ? safeGallery : undefined,
+    visualKey:
+      p.visualKey === 'clear-case' ||
+      p.visualKey === 'braided-cable' ||
+      p.visualKey === 'microsd-card'
+        ? p.visualKey
+        : undefined,
+    metaTitle:
+      typeof p.metaTitle === 'string' && p.metaTitle.trim()
+        ? p.metaTitle.trim().slice(0, 120)
+        : undefined,
+    metaDescription:
+      typeof p.metaDescription === 'string' && p.metaDescription.trim()
+        ? p.metaDescription.trim().slice(0, 320)
+        : undefined,
+    slug:
+      typeof p.slug === 'string' && p.slug.trim()
+        ? p.slug.trim().slice(0, 120)
+        : undefined,
+  };
+}
+
+export interface CreateOrderInput {
+  items: Array<{
+    productId: string;
+    colorName: string;
+    colorHex?: string;
+    selectedModel: string;
+    quantity: number;
+  }>;
+  customer: CustomerInfo;
+  discountCode?: string | null;
+  shippingMethodId: ShippingMethodId;
+  payment: {
+    methodId: PaymentMethodId;
+    receiptRef?: string;
+    receiptImageUrl?: string;
+  };
+  userId?: string;
+}
+
+export function createAuthoritativeOrder(
+  db: ServerDatabaseSchema,
+  input: CreateOrderInput
+): { order?: ServerOrder; error?: string } {
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    return { error: 'سبد خرید خالی است.' };
+  }
+
+  const fullName = input.customer?.fullName?.trim() || '';
+  const mobile = input.customer?.mobile?.trim() || '';
+  const address = input.customer?.address?.trim() || '';
+  const postalCode = input.customer?.postalCode?.trim() || '';
+
+  if (fullName.length < 3 || !/^09\d{9}$/.test(mobile) || address.length < 8) {
+    return { error: 'اطلاعات گیرنده ناقص یا نامعتبر است.' };
+  }
+
+  if (!db.enabledPaymentIds.includes(input.payment?.methodId)) {
+    return { error: 'روش پرداخت انتخاب‌شده در حال حاضر فعال نیست.' };
+  }
+
+  const paymentMethodDef = PAYMENT_METHODS.find(
+    (m) => m.id === input.payment.methodId
+  );
+  if (!paymentMethodDef) {
+    return { error: 'روش پرداخت معتبر نیست.' };
+  }
+
+  const shippingMethod =
+    db.shippingSettings.methods.find(
+      (m) => m.id === input.shippingMethodId && m.enabled
+    ) || db.shippingSettings.methods.find((m) => m.enabled);
+
+  if (!shippingMethod) {
+    return { error: 'در حال حاضر هیچ روش ارسالی فعال نیست.' };
+  }
+
+  const itemSnapshots: OrderItemSnapshot[] = [];
+  const fallbackDeductions = new Map<string, number>();
+  const variantDeductions = new Map<string, Map<string, number>>();
+
+  for (const item of input.items) {
+    const qty = Math.floor(Number(item.quantity));
+    if (!item.productId || !Number.isFinite(qty) || qty <= 0 || qty > 50) {
+      continue;
+    }
+
+    const product = db.products.find((p) => p.id === item.productId);
+    if (!product) {
+      return { error: 'یکی از محصولات سبد خرید دیگر موجود نیست.' };
+    }
+
+    const colorObj =
+      product.colors.find((c) => c.name === item.colorName) || product.colors[0];
+    const colorName = colorObj?.name || item.colorName || 'پیش‌فرض';
+    const colorHex = colorObj?.hex || '#2563EB';
+    const selectedModel = product.compatibleModels.includes(item.selectedModel)
+      ? item.selectedModel
+      : product.compatibleModels[0] || 'عمومی';
+
+    const vKey = getVariantStockKey(colorName, selectedModel);
+    const hasVariantOverride = Boolean(
+      product.variantStocks &&
+        Object.prototype.hasOwnProperty.call(product.variantStocks, vKey) &&
+        typeof product.variantStocks[vKey] === 'number'
+    );
+
+    if (hasVariantOverride) {
+      const pMap = variantDeductions.get(product.id) ?? new Map<string, number>();
+      const already = pMap.get(vKey) ?? 0;
+      const available = Math.max(0, (product.variantStocks?.[vKey] ?? 0) - already);
+      if (qty > available) {
+        return {
+          error: `موجودی «${product.name}» (${colorName} · ${selectedModel}) کافی نیست.`,
+        };
+      }
+      pMap.set(vKey, already + qty);
+      variantDeductions.set(product.id, pMap);
+    } else {
+      const already = fallbackDeductions.get(product.id) ?? 0;
+      const available = Math.max(0, product.stock - already);
+      if (qty > available) {
+        return {
+          error: `موجودی «${product.name}» در انبار کافی نیست.`,
+        };
+      }
+      fallbackDeductions.set(product.id, already + qty);
+    }
+
+    itemSnapshots.push({
+      productId: product.id,
+      productName: product.name,
+      colorName,
+      colorHex,
+      selectedModel,
+      unitPrice: product.price,
+      quantity: qty,
+    });
+  }
+
+  if (itemSnapshots.length === 0) {
+    return { error: 'هیچ کالای معتبری در سبد خرید نیست.' };
+  }
+
+  const subtotal = itemSnapshots.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  let appliedRule: DiscountRule | null = null;
+  if (input.discountCode && input.discountCode.trim()) {
+    const check = validateDiscountRule(input.discountCode, db.discountCodes);
+    if (!check.rule) {
+      return { error: check.error || 'کد تخفیف معتبر نیست.' };
+    }
+    appliedRule = check.rule;
+  }
+
+  const discountAmount = calculateDiscountAmount(subtotal, appliedRule);
+  const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
+  const shippingCalc = calculateShippingCost(
+    subtotalAfterDiscount,
+    shippingMethod,
+    db.shippingSettings
+  );
+  const totalAmount = subtotalAfterDiscount + shippingCalc.cost;
+
+  const shippingInfo: OrderShippingInfo = {
+    methodId: shippingMethod.id,
+    methodTitle: shippingMethod.title,
+    cost: shippingCalc.cost,
+    isFree: shippingCalc.isFree,
+  };
+
+  let paymentStatus: OrderPaymentInfo['status'] = 'پرداخت شده (آزمایشی)';
+  if (paymentMethodDef.id === 'cod') {
+    paymentStatus = 'در انتظار پرداخت در محل';
+  } else if (paymentMethodDef.id === 'card_to_card') {
+    paymentStatus = 'در انتظار تایید رسید کارت‌به‌کارت';
+  }
+
+  const paymentInfo: OrderPaymentInfo = {
+    methodId: paymentMethodDef.id,
+    methodTitle: paymentMethodDef.title,
+    status: paymentStatus,
+    installmentCount: paymentMethodDef.installmentCount,
+    installmentAmount:
+      paymentMethodDef.installmentCount > 1
+        ? Math.ceil(totalAmount / paymentMethodDef.installmentCount)
+        : totalAmount,
+    receiptRef:
+      typeof input.payment.receiptRef === 'string' &&
+      input.payment.receiptRef.trim()
+        ? input.payment.receiptRef.trim().slice(0, 80)
+        : undefined,
+    receiptImageUrl: sanitizeImageUrl(input.payment.receiptImageUrl),
+  };
+
+  // Apply stock deductions
+  for (const product of db.products) {
+    const deductedFallback = fallbackDeductions.get(product.id) ?? 0;
+    const deductedVariants = variantDeductions.get(product.id);
+    if (deductedFallback > 0) {
+      product.stock = Math.max(0, product.stock - deductedFallback);
+    }
+    if (deductedVariants && product.variantStocks) {
+      for (const [vKey, qty] of deductedVariants.entries()) {
+        product.variantStocks[vKey] = Math.max(
+          0,
+          (product.variantStocks[vKey] ?? 0) - qty
+        );
+      }
+    }
+  }
+
+  // Increment discount usage
+  if (appliedRule) {
+    appliedRule.usedCount = (appliedRule.usedCount ?? 0) + 1;
+  }
+
+  const newOrder: ServerOrder = {
+    id: `order-${Date.now()}-${randomBytes(2).toString('hex')}`,
+    trackingCode: generateTrackingCode(),
+    createdAt: new Date().toISOString(),
+    status: 'در حال بررسی',
+    customer: {
+      fullName: fullName.slice(0, 120),
+      mobile,
+      address: address.slice(0, 600),
+      postalCode: postalCode.slice(0, 20),
+    },
+    items: itemSnapshots,
+    subtotal,
+    discountCode: appliedRule ? appliedRule.code : null,
+    discountAmount,
+    totalAmount,
+    payment: paymentInfo,
+    shipping: shippingInfo,
+    userId: input.userId,
+  };
+
+  db.orders.unshift(newOrder);
+  return { order: newOrder };
+}
+
+export function isValidOrderStatus(status: unknown): status is OrderStatus {
+  return typeof status === 'string' && VALID_ORDER_STATUSES.has(status as OrderStatus);
+}
+
+export function isValidReviewStatus(status: unknown): status is ReviewStatus {
+  return (
+    typeof status === 'string' && VALID_REVIEW_STATUSES.has(status as ReviewStatus)
+  );
+}
+
+export function isValidPaymentId(id: unknown): id is PaymentMethodId {
+  return typeof id === 'string' && VALID_PAYMENT_IDS.has(id as PaymentMethodId);
+}
+
+export function sanitizeFooterSettings(
+  raw: unknown,
+  fallback: FooterSettings
+): FooterSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<FooterSettings>;
+  const str = (val: unknown, fb: string, max = 300) =>
+    typeof val === 'string' ? val.trim().slice(0, max) : fb;
+  return {
+    tagline: str(s.tagline, fallback.tagline, 400),
+    phone: str(s.phone, fallback.phone, 40),
+    email: str(s.email, fallback.email, 120),
+    workingHours: str(s.workingHours, fallback.workingHours, 160),
+    address: str(s.address, fallback.address, 400),
+    instagramUrl: sanitizeExternalLink(s.instagramUrl),
+    telegramUrl: sanitizeExternalLink(s.telegramUrl),
+    whatsappUrl: sanitizeExternalLink(s.whatsappUrl),
+    enamadUrl: sanitizeExternalLink(s.enamadUrl),
+    enamadLabel: str(s.enamadLabel, fallback.enamadLabel, 120),
+    copyrightText: str(s.copyrightText, fallback.copyrightText, 240),
+  };
+}
+
+export function sanitizeGatewayConfig(raw: unknown): GatewayConfig | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const g = raw as Partial<GatewayConfig>;
+  return {
+    merchantId:
+      typeof g.merchantId === 'string' ? g.merchantId.trim().slice(0, 160) : '',
+    mode: g.mode === 'live' ? 'live' : 'sandbox',
+    note: typeof g.note === 'string' ? g.note.trim().slice(0, 400) : '',
+  };
+}
+
+export function sanitizeDiscountRule(raw: unknown): DiscountRule | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Partial<DiscountRule>;
+  const code = typeof d.code === 'string' ? d.code.trim().toUpperCase() : '';
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return null;
+  const type = d.type === 'fixed' ? 'fixed' : 'percent';
+  const value = Math.round(Number(d.value));
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (type === 'percent' && value > 100) return null;
+  return {
+    id:
+      typeof d.id === 'string' && d.id.trim()
+        ? d.id.trim().slice(0, 60)
+        : `code-${code.toLowerCase()}`,
+    code,
+    type,
+    value,
+    label:
+      typeof d.label === 'string' && d.label.trim()
+        ? d.label.trim().slice(0, 160)
+        : type === 'percent'
+        ? `${value}٪ تخفیف`
+        : `${value} تومان تخفیف`,
+    enabled: d.enabled !== false,
+    expiresAt:
+      typeof d.expiresAt === 'string' &&
+      (d.expiresAt === '' || /^\d{4}-\d{2}-\d{2}$/.test(d.expiresAt))
+        ? d.expiresAt
+        : '',
+    maxUses:
+      typeof d.maxUses === 'number' && Number.isFinite(d.maxUses) && d.maxUses > 0
+        ? Math.floor(d.maxUses)
+        : null,
+    usedCount:
+      typeof d.usedCount === 'number' &&
+      Number.isFinite(d.usedCount) &&
+      d.usedCount >= 0
+        ? Math.floor(d.usedCount)
+        : 0,
+  };
+}

@@ -12,8 +12,8 @@ import {
 import type {
   CategoryDefinition,
   CategoryId,
-  UserAccount,
 } from '../types/store';
+import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -22,7 +22,7 @@ interface HeaderProps {
   onSearchChange: (value: string) => void;
   cartCount: number;
   ordersCount: number;
-  currentUser: UserAccount | null;
+  currentUser: PublicUserAccount | null;
   categories: CategoryDefinition[];
   activeCategory: CategoryId;
   activeSubcategory: string | null;

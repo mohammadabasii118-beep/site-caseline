@@ -24,8 +24,8 @@ import type {
   ProductColor,
   ProductReview,
   StockAlert,
-  UserAccount,
 } from '../types/store';
+import type { PublicUserAccount } from '../utils/api';
 import {
   formatPriceToman,
   getStockLabel,
@@ -49,7 +49,7 @@ interface ProductPageProps {
   isWishlisted: boolean;
   wishlistIds: string[];
   approvedReviews: ProductReview[];
-  currentUser: UserAccount | null;
+  currentUser: PublicUserAccount | null;
   onToggleWishlist: (productId: string) => void;
   onSubmitReview: (review: ProductReview) => void;
   onSubmitStockAlert: (alert: StockAlert) => void;

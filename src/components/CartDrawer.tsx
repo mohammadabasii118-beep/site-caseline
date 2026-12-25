@@ -18,10 +18,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import {
-  calculateDiscountAmount,
-  validateDiscountRule,
-} from '../data/discounts';
+import { calculateDiscountAmount } from '../data/discounts';
 import {
   calculateInstallmentSplit,
   PAYMENT_METHODS,
@@ -39,8 +36,8 @@ import type {
   Product,
   ShippingMethodId,
   ShippingSettings,
-  UserAccount,
 } from '../types/store';
+import { storeApi, type PublicUserAccount } from '../utils/api';
 import {
   formatPriceToman,
   toEnglishDigits,
@@ -61,7 +58,7 @@ interface CartDrawerProps {
   cardToCardInfo: CardToCardSettings;
   discountCodes: DiscountRule[];
   shippingSettings: ShippingSettings;
-  currentUser?: UserAccount | null;
+  currentUser?: PublicUserAccount | null;
   onUpdateQuantity: (
     productId: string,
     colorName: string,
@@ -79,7 +76,7 @@ interface CartDrawerProps {
     discountRule: DiscountRule | null,
     paymentInfo: OrderPaymentInfo,
     shippingInfo: OrderShippingInfo
-  ) => Order | null;
+  ) => Promise<Order | null>;
   onOpenOrders: () => void;
 }
 
@@ -115,6 +112,9 @@ export function CartDrawer({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [submitOrderError, setSubmitOrderError] = useState<string | null>(null);
 
   const availablePaymentMethods = PAYMENT_METHODS.filter((method) =>
     enabledPaymentIds.includes(method.id)
@@ -275,22 +275,43 @@ export function CartDrawer({
     .filter((c) => c.enabled !== false)
     .slice(0, 2);
 
-  const handleApplyDiscount = () => {
-    const result = validateDiscountRule(discountInput, discountCodes);
-    if (!result.rule) {
+  const handleApplyDiscount = async () => {
+    const cleanCode = discountInput.trim().toUpperCase();
+    if (!cleanCode) {
       setDiscountFeedback({
         type: 'error',
-        text: result.error || 'کد تخفیف واردشده معتبر نیست.',
+        text: 'لطفاً کد تخفیف را وارد کنید.',
       });
       return;
     }
+    setIsValidatingCoupon(true);
+    try {
+      const result = await storeApi.validateCoupon(cleanCode, subtotal);
+      if (!result.valid || !result.rule) {
+        setDiscountFeedback({
+          type: 'error',
+          text: result.error || 'کد تخفیف واردشده معتبر نیست.',
+        });
+        return;
+      }
 
-    setAppliedDiscount(result.rule);
-    setDiscountInput(result.rule.code);
-    setDiscountFeedback({
-      type: 'success',
-      text: `کد ${result.rule.code} اعمال شد (${result.rule.label}).`,
-    });
+      setAppliedDiscount(result.rule);
+      setDiscountInput(result.rule.code);
+      setDiscountFeedback({
+        type: 'success',
+        text: `کد ${result.rule.code} اعمال شد (${result.rule.label}).`,
+      });
+    } catch (err) {
+      setDiscountFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'کد تخفیف واردشده معتبر نیست.',
+      });
+    } finally {
+      setIsValidatingCoupon(false);
+    }
   };
 
   const handleRemoveDiscount = () => {
@@ -333,58 +354,71 @@ export function CartDrawer({
     };
   };
 
-  const finalizeOrder = (
+  const finalizeOrder = async (
     customer: CustomerInfo,
     extraReceipt?: { receiptRef: string; receiptImageUrl?: string }
   ) => {
-    const paymentStatus: OrderPaymentInfo['status'] =
-      selectedMethod.id === 'cod'
-        ? 'در انتظار پرداخت در محل'
-        : selectedMethod.id === 'card_to_card'
-        ? 'در انتظار تایید رسید کارت‌به‌کارت'
-        : 'پرداخت شده (آزمایشی)';
+    if (isSubmittingOrder) return;
+    setSubmitOrderError(null);
+    setIsSubmittingOrder(true);
+    try {
+      const paymentStatus: OrderPaymentInfo['status'] =
+        selectedMethod.id === 'cod'
+          ? 'در انتظار پرداخت در محل'
+          : selectedMethod.id === 'card_to_card'
+          ? 'در انتظار تایید رسید کارت‌به‌کارت'
+          : 'پرداخت شده (آزمایشی)';
 
-    const paymentInfo: OrderPaymentInfo = {
-      methodId: selectedMethod.id,
-      methodTitle: selectedMethod.title,
-      status: paymentStatus,
-      installmentCount: selectedMethod.installmentCount,
-      installmentAmount: selectedMethod.isInstallment
-        ? installmentSplit.otherInstallment
-        : finalTotal,
-      receiptRef: extraReceipt?.receiptRef,
-      receiptImageUrl: extraReceipt?.receiptImageUrl,
-    };
+      const paymentInfo: OrderPaymentInfo = {
+        methodId: selectedMethod.id,
+        methodTitle: selectedMethod.title,
+        status: paymentStatus,
+        installmentCount: selectedMethod.installmentCount,
+        installmentAmount: selectedMethod.isInstallment
+          ? installmentSplit.otherInstallment
+          : finalTotal,
+        receiptRef: extraReceipt?.receiptRef,
+        receiptImageUrl: extraReceipt?.receiptImageUrl,
+      };
 
-    const shippingInfo: OrderShippingInfo = {
-      methodId: selectedShippingMethod.id,
-      methodTitle: selectedShippingMethod.title,
-      cost: shippingCost,
-      isFree: shippingCalc.isFree,
-    };
+      const shippingInfo: OrderShippingInfo = {
+        methodId: selectedShippingMethod.id,
+        methodTitle: selectedShippingMethod.title,
+        cost: shippingCost,
+        isFree: shippingCalc.isFree,
+      };
 
-    const order = onSubmitOrder(
-      customer,
-      appliedDiscount,
-      paymentInfo,
-      shippingInfo
-    );
-    if (!order) return;
+      const order = await onSubmitOrder(
+        customer,
+        appliedDiscount,
+        paymentInfo,
+        shippingInfo
+      );
+      if (!order) return;
 
-    setCompletedOrder(order);
-    setStep('success');
-    setPendingCustomer(null);
-    setAppliedDiscount(null);
-    setDiscountInput('');
-    setDiscountFeedback(null);
-    setFullName('');
-    setMobile('');
-    setAddress('');
-    setPostalCode('');
-    setReceiptRef('');
-    setReceiptImageUrl('');
-    setReceiptError(null);
-    setFormErrors({});
+      setCompletedOrder(order);
+      setStep('success');
+      setPendingCustomer(null);
+      setAppliedDiscount(null);
+      setDiscountInput('');
+      setDiscountFeedback(null);
+      setFullName('');
+      setMobile('');
+      setAddress('');
+      setPostalCode('');
+      setReceiptRef('');
+      setReceiptImageUrl('');
+      setReceiptError(null);
+      setFormErrors({});
+    } catch (err) {
+      setSubmitOrderError(
+        err instanceof Error
+          ? err.message
+          : 'خطا در ثبت سفارش روی سرور. لطفاً دوباره تلاش کنید.'
+      );
+    } finally {
+      setIsSubmittingOrder(false);
+    }
   };
 
   const handleCheckoutSubmit = (event: FormEvent) => {
@@ -685,10 +719,11 @@ export function CartDrawer({
                       ) : (
                         <button
                           type="button"
-                          onClick={handleApplyDiscount}
-                          className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          disabled={isValidatingCoupon}
+                          onClick={() => void handleApplyDiscount()}
+                          className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                         >
-                          اعمال
+                          {isValidatingCoupon ? 'بررسی...' : 'اعمال'}
                         </button>
                       )}
                     </div>
@@ -705,7 +740,7 @@ export function CartDrawer({
                       </p>
                     ) : sampleActiveCodes.length > 0 ? (
                       <p className="text-xs text-slate-400">
-                        کدهای فعال:{' '}
+                        کدهای نمونه:{' '}
                         {sampleActiveCodes.map((c, idx) => (
                           <span key={c.code}>
                             {idx > 0 && ' · '}
@@ -720,6 +755,11 @@ export function CartDrawer({
                         ))}
                       </p>
                     ) : null}
+                    {submitOrderError && (
+                      <p className="text-xs text-rose-600 font-medium pt-1">
+                        {submitOrderError}
+                      </p>
+                    )}
                   </div>
                 </>
               )}
@@ -1220,13 +1260,21 @@ export function CartDrawer({
             </div>
 
             <div className="space-y-2.5">
+              {submitOrderError && (
+                <p className="text-xs text-rose-600 font-medium text-center">
+                  {submitOrderError}
+                </p>
+              )}
               <button
                 type="button"
-                onClick={() => finalizeOrder(pendingCustomer)}
-                className="w-full h-12 rounded-lg text-white text-sm font-semibold transition-opacity hover:opacity-95 cursor-pointer"
+                disabled={isSubmittingOrder}
+                onClick={() => void finalizeOrder(pendingCustomer)}
+                className="w-full h-12 rounded-lg text-white text-sm font-semibold transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
                 style={{ backgroundColor: selectedMethod.accentHex }}
               >
-                {selectedMethod.isInstallment
+                {isSubmittingOrder
+                  ? 'در حال ثبت سفارش در سرور...'
+                  : selectedMethod.isInstallment
                   ? `تایید و پرداخت آزمایشی قسط اول (${formatPriceToman(
                       installmentSplit.firstInstallment
                     )})`
@@ -1357,8 +1405,10 @@ export function CartDrawer({
                 )}
               </div>
 
-              {receiptError && (
-                <p className="text-xs text-rose-600">{receiptError}</p>
+              {(receiptError || submitOrderError) && (
+                <p className="text-xs text-rose-600">
+                  {receiptError || submitOrderError}
+                </p>
               )}
             </div>
 

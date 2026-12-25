@@ -48,6 +48,7 @@ import type {
   StoreBackupPayload,
 } from '../../types/store';
 import { exportOrdersToCsv } from '../../utils/exportHelpers';
+import { adminApi } from '../../utils/api';
 import {
   formatPriceToman,
   toEnglishDigits,
@@ -90,8 +91,9 @@ interface AdminPanelProps {
   products: Product[];
   categories: CategoryDefinition[];
   orders: Order[];
-  adminPassword: string;
-  onChangePassword: (newPassword: string) => void;
+  isAuthenticated: boolean;
+  onAuthenticated: () => Promise<void> | void;
+  onLogout: () => void;
   onSaveProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
   onUpdateOrderStatus: (orderId: string, nextStatus: OrderStatus) => void;
@@ -139,8 +141,9 @@ export function AdminPanel({
   products,
   categories,
   orders,
-  adminPassword,
-  onChangePassword,
+  isAuthenticated,
+  onAuthenticated,
+  onLogout,
   onSaveProduct,
   onDeleteProduct,
   onUpdateOrderStatus,
@@ -175,10 +178,16 @@ export function AdminPanel({
   onExportBackup,
   onRestoreBackup,
 }: AdminPanelProps) {
-  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [adminConfig, setAdminConfig] = useState<{
+    loaded: boolean;
+    configured: boolean;
+    source: 'env' | 'db' | 'none';
+  }>({ loaded: false, configured: true, source: 'none' });
   const [passwordInput, setPasswordInput] = useState('');
+  const [setupConfirmInput, setSetupConfirmInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
 
@@ -222,6 +231,29 @@ export function AdminPanel({
     };
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    adminApi
+      .getStatus()
+      .then((status) => {
+        if (!active) return;
+        setAdminConfig({
+          loaded: true,
+          configured: status.configured,
+          source: status.source,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAdminConfig({ loaded: true, configured: true, source: 'none' });
+        setLoginError('ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
   const totalSales = useMemo(
     () => orders.reduce((sum, order) => sum + order.totalAmount, 0),
     [orders]
@@ -256,45 +288,84 @@ export function AdminPanel({
     return null;
   }
 
-  const handleLoginSubmit = (event: FormEvent) => {
+  const handleLoginSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const normalizedInput = toEnglishDigits(passwordInput).trim();
-    const normalizedSaved = toEnglishDigits(adminPassword).trim();
-    if (normalizedInput === normalizedSaved) {
-      setIsUnlocked(true);
-      setLoginError(null);
+    const cleanPass = toEnglishDigits(passwordInput).trim();
+    if (!cleanPass) {
+      setLoginError('لطفاً رمز عبور را وارد کنید.');
+      return;
+    }
+
+    setIsAuthSubmitting(true);
+    setLoginError(null);
+    try {
+      const res = await adminApi.login(cleanPass);
+      setAdminConfig({ loaded: true, configured: true, source: res.source });
       setPasswordInput('');
-    } else {
-      setLoginError('رمز عبور اشتباه است. لطفاً دوباره تلاش کنید.');
+      await onAuthenticated();
+    } catch (err) {
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : 'رمز عبور اشتباه است. لطفاً دوباره تلاش کنید.'
+      );
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  };
+
+  const handleSetupSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleanPass = toEnglishDigits(passwordInput).trim();
+    const cleanConfirm = toEnglishDigits(setupConfirmInput).trim();
+    if (cleanPass.length < 6) {
+      setLoginError('رمز عبور مدیر باید حداقل ۶ کاراکتر باشد.');
+      return;
+    }
+    if (cleanPass !== cleanConfirm) {
+      setLoginError('تکرار رمز عبور با رمز اصلی مطابقت ندارد.');
+      return;
+    }
+    setIsAuthSubmitting(true);
+    setLoginError(null);
+    try {
+      const res = await adminApi.setup(cleanPass);
+      setAdminConfig({ loaded: true, configured: true, source: res.source });
+      setPasswordInput('');
+      setSetupConfirmInput('');
+      await onAuthenticated();
+    } catch (err) {
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : 'خطا در ثبت رمز عبور اولیه مدیر.'
+      );
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
   const handleLockPanel = () => {
-    setIsUnlocked(false);
+    void adminApi.logout();
+    onLogout();
     setPasswordInput('');
+    setSetupConfirmInput('');
     setLoginError(null);
     setEditingProduct(null);
     setIsCreatingProduct(false);
     setConfirmDeleteId(null);
   };
 
-  const handlePasswordChangeSubmit = (event: FormEvent) => {
+  const handlePasswordChangeSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const cleanCurrent = toEnglishDigits(currentPassInput).trim();
     const cleanNew = toEnglishDigits(newPassInput).trim();
     const cleanConfirm = toEnglishDigits(confirmNewPassInput).trim();
 
-    if (cleanCurrent !== toEnglishDigits(adminPassword).trim()) {
+    if (cleanNew.length < 6) {
       setSettingsFeedback({
         type: 'error',
-        text: 'رمز عبور فعلی نادرست است.',
-      });
-      return;
-    }
-    if (cleanNew.length < 4) {
-      setSettingsFeedback({
-        type: 'error',
-        text: 'رمز عبور جدید باید حداقل ۴ کاراکتر باشد.',
+        text: 'رمز عبور جدید باید حداقل ۶ کاراکتر باشد.',
       });
       return;
     }
@@ -306,18 +377,27 @@ export function AdminPanel({
       return;
     }
 
-    onChangePassword(cleanNew);
-    setCurrentPassInput('');
-    setNewPassInput('');
-    setConfirmNewPassInput('');
-    setSettingsFeedback({
-      type: 'success',
-      text: 'رمز عبور پنل مدیریت با موفقیت تغییر کرد.',
-    });
+    try {
+      await adminApi.changePassword(cleanCurrent, cleanNew);
+      setCurrentPassInput('');
+      setNewPassInput('');
+      setConfirmNewPassInput('');
+      setSettingsFeedback({
+        type: 'success',
+        text: 'رمز عبور پنل مدیریت با موفقیت روی سرور تغییر کرد.',
+      });
+    } catch (err) {
+      setSettingsFeedback({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'خطا در تغییر رمز عبور.',
+      });
+    }
   };
 
-  // Dedicated Full-Page Lock Screen View (/admin)
-  if (!isUnlocked) {
+  // Dedicated Full-Page Lock / First-Run Setup Screen View (/admin)
+  if (!isAuthenticated) {
+    const needsSetup = adminConfig.loaded && !adminConfig.configured;
     return (
       <div className="min-h-screen w-full bg-slate-100 flex flex-col">
         <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0">
@@ -344,32 +424,36 @@ export function AdminPanel({
 
         <main className="flex-1 flex items-center justify-center p-4">
           <div className="animate-modal-in w-full max-w-sm bg-white rounded-2xl border border-slate-200/90 shadow-lg overflow-hidden">
-            <form onSubmit={handleLoginSubmit} className="p-6 sm:p-7 space-y-5">
-              <div className="text-center space-y-2">
-                <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Lock className="w-5 h-5" strokeWidth={1.9} />
-                </div>
-                <h1
-                  id="admin-lock-title"
-                  className="text-lg font-bold text-slate-900"
-                >
-                  ورود به پنل مدیریت
-                </h1>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  این صفحه اختصاصی مدیر فروشگاه است. لطفاً رمز عبور خود را وارد کنید.
-                </p>
+            {!adminConfig.loaded ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                در حال بررسی وضعیت سرور...
               </div>
+            ) : needsSetup ? (
+              <form onSubmit={handleSetupSubmit} className="p-6 sm:p-7 space-y-4">
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                    <Lock className="w-5 h-5" strokeWidth={1.9} />
+                  </div>
+                  <h1
+                    id="admin-lock-title"
+                    className="text-lg font-bold text-slate-900"
+                  >
+                    راه‌اندازی اولیه مدیر
+                  </h1>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    هنوز رمزی برای پنل مدیریت تعریف نشده است. یک رمز عبور امن (حداقل ۶ کاراکتر) انتخاب کنید تا روی سرور ذخیره شود.
+                  </p>
+                </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="admin-password-input"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  رمز عبور
-                </label>
-                <div className="relative">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-setup-pass"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    رمز عبور جدید مدیر
+                  </label>
                   <input
-                    id="admin-password-input"
+                    id="admin-setup-pass"
                     type={showPassword ? 'text' : 'password'}
                     dir="ltr"
                     autoFocus
@@ -378,41 +462,116 @@ export function AdminPanel({
                       setPasswordInput(e.target.value);
                       if (loginError) setLoginError(null);
                     }}
-                    placeholder="••••"
-                    className={`w-full h-11 pr-3 pl-10 rounded-lg border text-sm text-center tracking-widest text-slate-900 focus:outline-none transition-colors ${
-                      loginError
-                        ? 'border-rose-400 bg-rose-50/40'
-                        : 'border-slate-200 bg-slate-50 focus:border-blue-600 focus:bg-white'
-                    }`}
+                    placeholder="حداقل ۶ کاراکتر"
+                    className="w-full h-11 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-center text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
                 </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-setup-confirm"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    تکرار رمز عبور
+                  </label>
+                  <input
+                    id="admin-setup-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    value={setupConfirmInput}
+                    onChange={(e) => {
+                      setSetupConfirmInput(e.target.value);
+                      if (loginError) setLoginError(null);
+                    }}
+                    placeholder="تکرار رمز"
+                    className="w-full h-11 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-center text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
                 {loginError && (
                   <p className="text-xs text-rose-600">{loginError}</p>
                 )}
-                <p className="text-[11px] text-slate-400 pt-0.5 text-center">
-                  رمز عبور از بخش تنظیمات پنل مدیریت قابل تغییر است.
-                </p>
-              </div>
 
-              <button
-                type="submit"
-                className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
-              >
-                ورود به داشبورد
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={isAuthSubmitting}
+                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  {isAuthSubmitting ? 'در حال ذخیره...' : 'ثبت رمز و ورود به پنل'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLoginSubmit} className="p-6 sm:p-7 space-y-5">
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                    <Lock className="w-5 h-5" strokeWidth={1.9} />
+                  </div>
+                  <h1
+                    id="admin-lock-title"
+                    className="text-lg font-bold text-slate-900"
+                  >
+                    ورود به پنل مدیریت
+                  </h1>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    این صفحه اختصاصی مدیر فروشگاه است. لطفاً رمز عبور خود را وارد کنید.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-password-input"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    رمز عبور
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="admin-password-input"
+                      type={showPassword ? 'text' : 'password'}
+                      dir="ltr"
+                      autoFocus
+                      value={passwordInput}
+                      onChange={(e) => {
+                        setPasswordInput(e.target.value);
+                        if (loginError) setLoginError(null);
+                      }}
+                      placeholder="••••••"
+                      className={`w-full h-11 pr-3 pl-10 rounded-lg border text-sm text-center tracking-widest text-slate-900 focus:outline-none transition-colors ${
+                        loginError
+                          ? 'border-rose-400 bg-rose-50/40'
+                          : 'border-slate-200 bg-slate-50 focus:border-blue-600 focus:bg-white'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                  {loginError && (
+                    <p className="text-xs text-rose-600">{loginError}</p>
+                  )}
+                  <p className="text-[11px] text-slate-400 pt-0.5 text-center">
+                    احراز هویت به‌صورت مستقیم روی سرور انجام می‌شود.
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isAuthSubmitting}
+                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  {isAuthSubmitting ? 'در حال بررسی...' : 'ورود به داشبورد'}
+                </button>
+              </form>
+            )}
           </div>
         </main>
       </div>
@@ -1344,7 +1503,9 @@ export function AdminPanel({
                       تغییر رمز عبور پنل مدیریت
                     </h2>
                     <p className="text-xs text-slate-500">
-                      رمز عبور جدید در حافظه مرورگر ذخیره می‌شود و از ورود بعدی اعمال می‌گردد.
+                      {adminConfig.source === 'env'
+                        ? 'رمز عبور روی فایل تنظیمات سرور (.env) قرار دارد و از همان‌جا تغییر می‌کند.'
+                        : 'رمز عبور جدید به‌صورت رمزگذاری‌شده روی سرور ذخیره می‌شود.'}
                     </p>
                   </div>
 
@@ -1370,7 +1531,7 @@ export function AdminPanel({
                       htmlFor="set-new-pass"
                       className="block text-xs font-semibold text-slate-700"
                     >
-                      رمز عبور جدید (حداقل ۴ کاراکتر)
+                      رمز عبور جدید (حداقل ۶ کاراکتر)
                     </label>
                     <input
                       id="set-new-pass"

@@ -10,14 +10,20 @@ import {
   Clock,
   Copy,
   PackageCheck,
+  Search,
   Truck,
 } from 'lucide-react';
 import { formatOrderDateFa } from '../data/discounts';
 import type { Order, OrderStatus } from '../types/store';
-import { formatPriceToman, toPersianDigits } from '../utils/format';
+import {
+  formatPriceToman,
+  toEnglishDigits,
+  toPersianDigits,
+} from '../utils/format';
 
 interface OrdersPageProps {
   orders: Order[];
+  onTrackOrder: (trackingCode: string, mobile: string) => Promise<Order>;
   onBackHome: () => void;
 }
 
@@ -50,12 +56,58 @@ function getStatusDisplay(status: OrderStatus) {
   };
 }
 
-export function OrdersPage({ orders, onBackHome }: OrdersPageProps) {
+export function OrdersPage({
+  orders,
+  onTrackOrder,
+  onBackHome,
+}: OrdersPageProps) {
   const [expandedId, setExpandedId] = useState<string | null>(
     orders[0]?.id ?? null
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedPostalId, setCopiedPostalId] = useState<string | null>(null);
+
+  const [trackCode, setTrackCode] = useState('');
+  const [trackMobile, setTrackMobile] = useState('');
+  const [isTracking, setIsTracking] = useState(false);
+  const [trackFeedback, setTrackFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const handleTrackSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = toEnglishDigits(trackCode).trim().toUpperCase();
+    const cleanMobile = toEnglishDigits(trackMobile).replace(/[\s-]/g, '');
+    if (!cleanCode || !/^09\d{9}$/.test(cleanMobile)) {
+      setTrackFeedback({
+        type: 'error',
+        text: 'لطفاً کد رهگیری سفارش و شماره موبایل ۱۱ رقمی ثبت‌شده را وارد کنید.',
+      });
+      return;
+    }
+    setIsTracking(true);
+    setTrackFeedback(null);
+    try {
+      const found = await onTrackOrder(cleanCode, cleanMobile);
+      setExpandedId(found.id);
+      setTrackFeedback({
+        type: 'success',
+        text: `سفارش ${found.trackingCode} پیدا شد و به لیست زیر اضافه گردید.`,
+      });
+      setTrackCode('');
+    } catch (err) {
+      setTrackFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'سفارشی با این مشخصات پیدا نشد.',
+      });
+    } finally {
+      setIsTracking(false);
+    }
+  };
 
   const handleCopy = async (order: Order) => {
     try {
@@ -113,6 +165,61 @@ export function OrdersPage({ orders, onBackHome }: OrdersPageProps) {
           <span>ادامه خرید</span>
         </button>
       </div>
+
+      {/* Live Order Tracking Form */}
+      <form
+        onSubmit={handleTrackSubmit}
+        className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 space-y-3"
+      >
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-bold text-slate-900">
+            پیگیری سفارش با کد رهگیری
+          </h2>
+          <p className="text-xs text-slate-500">
+            اگر با گوشی یا مرورگر دیگری خرید کرده‌اید، کد رهگیری و شماره موبایل را وارد کنید.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input
+            type="text"
+            dir="ltr"
+            value={trackCode}
+            onChange={(e) => setTrackCode(e.target.value)}
+            placeholder="CL-12345678"
+            aria-label="کد رهگیری سفارش"
+            className="sm:col-span-5 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+          />
+          <input
+            type="tel"
+            dir="ltr"
+            inputMode="numeric"
+            value={trackMobile}
+            onChange={(e) => setTrackMobile(e.target.value)}
+            placeholder="09123456789"
+            aria-label="شماره موبایل سفارش"
+            className="sm:col-span-4 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isTracking}
+            className="sm:col-span-3 h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Search className="w-4 h-4" />
+            <span>{isTracking ? 'در حال جستجو...' : 'پیگیری سفارش'}</span>
+          </button>
+        </div>
+        {trackFeedback && (
+          <p
+            className={`text-xs font-medium ${
+              trackFeedback.type === 'success'
+                ? 'text-emerald-700'
+                : 'text-rose-600'
+            }`}
+          >
+            {trackFeedback.text}
+          </p>
+        )}
+      </form>
 
       {/* Orders List */}
       {orders.length === 0 ? (
