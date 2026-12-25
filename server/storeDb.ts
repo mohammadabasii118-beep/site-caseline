@@ -233,22 +233,6 @@ export async function externalizeImagesInDb(
     }
   }
 
-  if (db.heroBanner && Array.isArray(db.heroBanner.slides)) {
-    for (const slide of db.heroBanner.slides) {
-      if (
-        slide &&
-        typeof slide.imageUrl === 'string' &&
-        slide.imageUrl.startsWith('data:image/')
-      ) {
-        const nextSlideImg = await saveImageIfBase64(slide.imageUrl, 'public');
-        if (nextSlideImg) {
-          slide.imageUrl = nextSlideImg;
-          changed = true;
-        }
-      }
-    }
-  }
-
   for (const order of db.orders) {
     if (
       order.payment &&
@@ -430,14 +414,7 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
           : base.shippingSettings,
       heroBanner:
         parsed.heroBanner && typeof parsed.heroBanner.title === 'string'
-          ? {
-              ...parsed.heroBanner,
-              slides:
-                Array.isArray(parsed.heroBanner.slides) &&
-                parsed.heroBanner.slides.length > 0
-                  ? parsed.heroBanner.slides
-                  : structuredClone(base.heroBanner.slides),
-            }
+          ? parsed.heroBanner
           : base.heroBanner,
       footerSettings:
         parsed.footerSettings && typeof parsed.footerSettings.phone === 'string'

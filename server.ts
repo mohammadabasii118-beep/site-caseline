@@ -1197,48 +1197,12 @@ app.put('/api/admin/hero-banner', requireAdmin, async (req, res) => {
     return;
   }
   const safeUrl = (await saveImageIfBase64(b.imageUrl, 'public')) || '';
-  let cleanSlides:
-    | Array<{
-        id: string;
-        imageUrl: string;
-        kicker?: string;
-        title: string;
-        subtitle: string;
-        ctaLabel: string;
-      }>
-    | undefined;
-  if (Array.isArray(b.slides) && b.slides.length > 0) {
-    cleanSlides = [];
-    for (const [idx, s] of b.slides.slice(0, 8).entries()) {
-      if (!s || typeof s !== 'object') continue;
-      const slideImg = (await saveImageIfBase64(s.imageUrl, 'public')) || safeUrl;
-      if (!slideImg) continue;
-      cleanSlides.push({
-        id:
-          typeof s.id === 'string' && s.id.trim()
-            ? s.id.trim().slice(0, 60)
-            : `slide-${idx + 1}`,
-        imageUrl: slideImg,
-        kicker:
-          typeof s.kicker === 'string' && s.kicker.trim()
-            ? s.kicker.trim().slice(0, 80)
-            : undefined,
-        title: String(s.title || b.title).trim().slice(0, 160),
-        subtitle: String(s.subtitle || '').trim().slice(0, 400),
-        ctaLabel: String(s.ctaLabel || 'مشاهده محصولات').trim().slice(0, 60),
-      });
-    }
-  }
   const heroBanner = await mutateDb((db) => {
-    const primary = cleanSlides && cleanSlides.length > 0 ? cleanSlides[0] : null;
     db.heroBanner = {
-      imageUrl: primary?.imageUrl || safeUrl || db.heroBanner.imageUrl,
-      title: primary?.title || String(b.title).trim().slice(0, 160),
-      subtitle: primary?.subtitle || String(b.subtitle || '').trim().slice(0, 400),
-      ctaLabel:
-        primary?.ctaLabel ||
-        String(b.ctaLabel || 'مشاهده محصولات').trim().slice(0, 60),
-      slides: cleanSlides && cleanSlides.length > 0 ? cleanSlides : db.heroBanner.slides,
+      imageUrl: safeUrl || db.heroBanner.imageUrl,
+      title: String(b.title).trim().slice(0, 160),
+      subtitle: String(b.subtitle || '').trim().slice(0, 400),
+      ctaLabel: String(b.ctaLabel || 'مشاهده محصولات').trim().slice(0, 60),
     };
     return db.heroBanner;
   });
@@ -1421,35 +1385,7 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
       };
     }
     if (payload.heroBanner && typeof payload.heroBanner.title === 'string') {
-      const heroTitleFallback = payload.heroBanner.title;
       const img = sanitizeImageUrl(payload.heroBanner.imageUrl);
-      const restoredSlides = Array.isArray(payload.heroBanner.slides)
-        ? payload.heroBanner.slides
-            .slice(0, 8)
-            .map((s, idx) => {
-              const sImg = sanitizeImageUrl(s?.imageUrl);
-              if (!sImg) return null;
-              return {
-                id:
-                  typeof s.id === 'string' && s.id.trim()
-                    ? s.id.trim().slice(0, 60)
-                    : `slide-${idx + 1}`,
-                imageUrl: sImg,
-                kicker:
-                  typeof s.kicker === 'string' && s.kicker.trim()
-                    ? s.kicker.trim().slice(0, 80)
-                    : undefined,
-                title: String(s.title || heroTitleFallback)
-                  .trim()
-                  .slice(0, 160),
-                subtitle: String(s.subtitle || '').trim().slice(0, 400),
-                ctaLabel: String(s.ctaLabel || 'مشاهده محصولات')
-                  .trim()
-                  .slice(0, 60),
-              };
-            })
-            .filter((s): s is NonNullable<typeof s> => Boolean(s))
-        : undefined;
       db.heroBanner = {
         imageUrl: img || db.heroBanner.imageUrl,
         title: String(payload.heroBanner.title).trim().slice(0, 160),
@@ -1457,10 +1393,6 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
         ctaLabel: String(payload.heroBanner.ctaLabel || 'مشاهده محصولات')
           .trim()
           .slice(0, 60),
-        slides:
-          restoredSlides && restoredSlides.length > 0
-            ? restoredSlides
-            : db.heroBanner.slides,
       };
     }
     if (payload.footerSettings) {

@@ -108,21 +108,11 @@ export interface OrderShippingInfo {
   postalTrackingCode?: string;
 }
 
-export interface HeroSlide {
-  id: string;
-  imageUrl: string;
-  kicker?: string;
-  title: string;
-  subtitle: string;
-  ctaLabel: string;
-}
-
 export interface HeroBannerSettings {
   imageUrl: string;
   title: string;
   subtitle: string;
   ctaLabel: string;
-  slides?: HeroSlide[];
 }
 
 export interface OrderItemSnapshot {

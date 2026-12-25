@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, SearchX, X } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { AccountPage } from './components/AccountPage';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { AuthPage } from './components/AuthPage';
 import { CartDrawer } from './components/CartDrawer';
-import { CategoryBar } from './components/CategoryBar';
+import { CatalogPageView } from './components/CatalogPageView';
 import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { Footer } from './components/Footer';
 import { GuidePage } from './components/GuidePage';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
+import {
+  AboutFaqSection,
+  BestSellersCompactBand,
+  FeaturedGalleryStrip,
+  MostViewedSection,
+  NewArrivalsSection,
+  QuickHighlightsBar,
+} from './components/StorefrontShowcase';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OrdersPage } from './components/OrdersPage';
-import { ProductCard } from './components/ProductCard';
 import { ProductPage } from './components/ProductPage';
-import { SmartFilterBar } from './components/SmartFilterBar';
 import {
   DEFAULT_FOOTER_SETTINGS,
   STORE_GUIDE_SECTIONS,
@@ -302,6 +308,7 @@ export default function App() {
   const [maxPriceInput, setMaxPriceInput] = useState<string>('');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [showCatalogBrowse, setShowCatalogBrowse] = useState<boolean>(false);
 
   const [selectedColors, setSelectedColors] = useState<
     Record<string, ProductColor>
@@ -1090,13 +1097,23 @@ export default function App() {
     setMaxPriceInput('');
     setInStockOnly(false);
     setSortBy('newest');
+    setShowCatalogBrowse(false);
   };
 
   const handleBrowseProducts = () => {
-    document
-      .getElementById('products-section')
-      ?.scrollIntoView({ behavior: 'smooth' });
+    setShowCatalogBrowse(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const isCatalogView =
+    showCatalogBrowse ||
+    searchQuery.trim() !== '' ||
+    activeCategory !== 'all' ||
+    customSubcategory !== null ||
+    activeBrand !== 'all' ||
+    minPriceInput.trim() !== '' ||
+    maxPriceInput.trim() !== '' ||
+    inStockOnly;
 
   if (route.name === 'admin') {
     return (
@@ -1246,7 +1263,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-white text-slate-900">
       <Header
         searchQuery={searchQuery}
         onSearchChange={(val) => {
@@ -1271,6 +1288,18 @@ export default function App() {
         onResetHome={() => {
           handleResetFilters();
           navigate({ name: 'home' });
+        }}
+        onOpenGuide={() => navigate({ name: 'guide', guideId: 'faq' })}
+        onOpenBestSellers={() => {
+          handleResetFilters();
+          if (route.name !== 'home') {
+            navigate({ name: 'home' }, { scrollTop: false });
+          }
+          window.setTimeout(() => {
+            document
+              .getElementById('bestsellers-section')
+              ?.scrollIntoView({ behavior: 'smooth' });
+          }, 80);
         }}
       />
 
@@ -1398,108 +1427,102 @@ export default function App() {
             />
           ))}
 
-        {route.name === 'home' && (
-          <>
+        {route.name === 'home' && !isCatalogView && (
+          <div className="bg-white">
+            <QuickHighlightsBar
+              footerSettings={footerSettings}
+              onScrollToContact={() => {
+                document
+                  .getElementById('footer-contact')
+                  ?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            />
+
             <HeroBanner
               settings={heroBanner}
               onBrowseProducts={handleBrowseProducts}
             />
 
-            <section
-              id="products-section"
-              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-5 scroll-mt-20"
-            >
-              <CategoryBar
-                categories={categories}
-                activeCategory={activeCategory}
-                onSelectCategory={handleSelectCategory}
-                resultCount={filteredProducts.length}
-              />
+            <NewArrivalsSection
+              products={products}
+              wishlistIds={wishlistIds}
+              onToggleWishlist={handleToggleWishlist}
+              onOpenProduct={(target) =>
+                navigate({
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                })
+              }
+            />
 
-              <SmartFilterBar
-                brandOptions={PHONE_BRAND_FILTERS}
-                sortOptions={SORT_OPTIONS}
-                activeBrand={activeBrand}
-                onBrandChange={(brand) => {
-                  setActiveBrand(brand);
-                  setCustomSubcategory(null);
-                }}
-                minPriceInput={minPriceInput}
-                maxPriceInput={maxPriceInput}
-                onMinPriceChange={setMinPriceInput}
-                onMaxPriceChange={setMaxPriceInput}
-                inStockOnly={inStockOnly}
-                onInStockChange={setInStockOnly}
-                sortBy={sortBy}
-                onSortChange={setSortBy}
-                hasActiveFilters={hasActiveFilters}
-                activeFilterCount={activeSmartFilterCount}
-                onResetFilters={handleResetFilters}
-              />
+            <MostViewedSection
+              products={products}
+              wishlistIds={wishlistIds}
+              onToggleWishlist={handleToggleWishlist}
+              onOpenProduct={(target) =>
+                navigate({
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                })
+              }
+            />
 
-              {customSubcategory && (
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600">
-                  <span>زیرمجموعه انتخاب‌شده:</span>
-                  <span className="font-semibold text-blue-700 inline-flex items-center gap-1.5 bg-blue-50 px-2.5 py-1 rounded-md">
-                    {customSubcategory}
-                    <button
-                      type="button"
-                      onClick={() => setCustomSubcategory(null)}
-                      aria-label="حذف فیلتر زیرمجموعه"
-                      className="hover:text-blue-900 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </span>
-                </div>
-              )}
+            <FeaturedGalleryStrip
+              products={products}
+              approvedReviews={approvedReviews}
+              onOpenProduct={(target) =>
+                navigate({
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                })
+              }
+            />
 
-              {filteredProducts.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-200/80 py-16 px-6 text-center flex flex-col items-center gap-3 mt-4">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                    <SearchX className="w-6 h-6" strokeWidth={1.6} />
-                  </div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    محصولی با این فیلترها پیدا نشد
-                  </h2>
-                  <p className="text-sm text-slate-500 max-w-sm">
-                    محدوده قیمت، مدل گوشی یا عبارت جستجو را تغییر دهید یا همه فیلترها را پاک کنید.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleResetFilters}
-                    className="mt-2 h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors cursor-pointer"
-                  >
-                    پاک کردن فیلترها
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6 pt-3">
-                  {filteredProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      selectedColor={getActiveColor(product)}
-                      isWishlisted={wishlistIds.includes(product.id)}
-                      onToggleWishlist={handleToggleWishlist}
-                      onSelectColor={(color) =>
-                        setSelectedColors((prev) => ({
-                          ...prev,
-                          [product.id]: color,
-                        }))
-                      }
-                      onOpenQuickView={(target) =>
-                        navigate({
-                          name: 'product',
-                          productId: getProductRouteId(target),
-                        })
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
+            <BestSellersCompactBand
+              products={products}
+              onOpenProduct={(target) =>
+                navigate({
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                })
+              }
+            />
+
+            <AboutFaqSection
+              onOpenGuide={() => navigate({ name: 'guide', guideId: 'faq' })}
+            />
+          </div>
+        )}
+
+        {route.name === 'home' && isCatalogView && (
+          <CatalogPageView
+            products={filteredProducts}
+            categories={categories}
+            activeCategory={activeCategory}
+            onSelectCategory={handleSelectCategory}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            minPriceInput={minPriceInput}
+            maxPriceInput={maxPriceInput}
+            onMinPriceChange={setMinPriceInput}
+            onMaxPriceChange={setMaxPriceInput}
+            searchQuery={searchQuery}
+            customSubcategory={customSubcategory}
+            onClearSubcategory={() => setCustomSubcategory(null)}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={handleResetFilters}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+            onOpenProduct={(target) =>
+              navigate({
+                name: 'product',
+                productId: getProductRouteId(target),
+              })
+            }
+            onQuickAddToCart={(product, color, model) =>
+              handleAddToCart(product, color, model, 1)
+            }
+          />
         )}
       </main>
 

@@ -1,7 +1,6 @@
+import { useState, type FormEvent } from 'react';
 import {
-  ArrowUp,
-  Clock,
-  ExternalLink,
+  ChevronUp,
   Instagram,
   Mail,
   MapPin,
@@ -14,7 +13,6 @@ import {
   sanitizeExternalUrl,
   type GuideModalId,
 } from '../data/footerInfo';
-import { PAYMENT_METHODS } from '../data/paymentMethods';
 import type {
   CategoryDefinition,
   CategoryId,
@@ -34,26 +32,24 @@ interface FooterProps {
 
 export function Footer({
   categories,
-  enabledPaymentIds,
   footerSettings,
   onSelectCategory,
   onOpenOrders,
   onOpenGuide,
 }: FooterProps) {
-  const activePaymentMethods = PAYMENT_METHODS.filter((method) =>
-    enabledPaymentIds.includes(method.id)
-  );
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterDone, setNewsletterDone] = useState(false);
 
   const socialLinks = [
-    {
-      label: 'اینستاگرام',
-      href: sanitizeExternalUrl(footerSettings.instagramUrl),
-      Icon: Instagram,
-    },
     {
       label: 'تلگرام',
       href: sanitizeExternalUrl(footerSettings.telegramUrl),
       Icon: Send,
+    },
+    {
+      label: 'اینستاگرام',
+      href: sanitizeExternalUrl(footerSettings.instagramUrl),
+      Icon: Instagram,
     },
     {
       label: 'واتساپ',
@@ -70,47 +66,122 @@ export function Footer({
   const safeEnamadUrl = sanitizeExternalUrl(footerSettings.enamadUrl);
   const telHref = footerSettings.phone.replace(/[^\d+]/g, '');
 
-  return (
-    <footer className="bg-white border-t border-slate-200 mt-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-8 space-y-10">
-        {/* Main 4-Column Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-6">
-          {/* Brand & Socials */}
-          <div className="lg:col-span-4 space-y-4">
-            <div className="space-y-2.5">
-              <p className="text-xl font-bold text-slate-900">
-                کیس <span className="text-blue-600">لاین</span>
-              </p>
-              <p className="text-sm text-slate-500 leading-relaxed max-w-sm">
-                {footerSettings.tagline}
-              </p>
-            </div>
+  const handleNewsletterSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!newsletterEmail.trim() || !newsletterEmail.includes('@')) return;
+    setNewsletterDone(true);
+    setNewsletterEmail('');
+  };
 
-            {socialLinks.length > 0 ? (
-              <div className="flex items-center gap-2 pt-1">
-                {socialLinks.map(({ label, href, Icon }) => (
-                  <a
-                    key={label}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={label}
-                    title={label}
-                    className="w-9 h-9 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 text-slate-600 flex items-center justify-center transition-colors"
-                  >
-                    <Icon className="w-4 h-4" strokeWidth={1.8} />
-                  </a>
-                ))}
-              </div>
-            ) : null}
+  return (
+    <footer
+      id="footer-contact"
+      className="relative bg-[#3D3D3D] text-neutral-100 mt-auto"
+    >
+      <button
+        type="button"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        aria-label="بازگشت به بالای صفحه"
+        className="absolute -top-5 right-6 w-10 h-10 rounded-full bg-white text-slate-700 hover:text-blue-600 shadow-md flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+      >
+        <ChevronUp className="w-5 h-5" strokeWidth={2} />
+      </button>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-24 md:pb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-6">
+          {/* Col 1 (Right): Brand & Tagline */}
+          <div className="lg:col-span-3 space-y-3">
+            <p className="text-2xl font-extrabold text-white tracking-tight">
+              کیس لاین
+            </p>
+            <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xs">
+              {footerSettings.tagline || 'کیس لاین؛ فروشگاه اینترنتی قاب گوشی و لوازم جانبی'}
+            </p>
+            {safeEnamadUrl && (
+              <a
+                href={safeEnamadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 pt-2 text-xs text-neutral-300 hover:text-white transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-blue-400" />
+                <span>{footerSettings.enamadLabel || 'نماد اعتماد الکترونیک'}</span>
+              </a>
+            )}
           </div>
 
-          {/* Categories */}
+          {/* Col 2: About */}
           <div className="lg:col-span-2 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">دسته‌بندی‌ها</h3>
+            <h3 className="text-sm font-bold text-white">درباره ما</h3>
+            <nav
+              aria-label="درباره ما"
+              className="flex flex-col items-start gap-2.5 text-xs sm:text-sm text-neutral-300"
+            >
+              <button
+                type="button"
+                onClick={() => onOpenGuide('privacy')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                قوانین و مقررات
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById('footer-contact')
+                    ?.scrollIntoView({ behavior: 'smooth' })
+                }
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                تماس با ما
+              </button>
+            </nav>
+          </div>
+
+          {/* Col 3: Useful Links */}
+          <div className="lg:col-span-2 space-y-3">
+            <h3 className="text-sm font-bold text-white">لینک‌های مفید</h3>
+            <nav
+              aria-label="لینک‌های مفید"
+              className="flex flex-col items-start gap-2.5 text-xs sm:text-sm text-neutral-300"
+            >
+              <button
+                type="button"
+                onClick={() => onOpenGuide('faq')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                سوالات متداول
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenGuide('shipping')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                شرایط ارسال
+              </button>
+              <button
+                type="button"
+                onClick={onOpenOrders}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                پیگیری سفارش
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenGuide('returns')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                ضمانت بازگشت کالا
+              </button>
+            </nav>
+          </div>
+
+          {/* Col 4: Categories */}
+          <div className="lg:col-span-2 space-y-3">
+            <h3 className="text-sm font-bold text-white">دسته‌بندی‌ها</h3>
             <nav
               aria-label="دسته‌بندی‌های فوتر"
-              className="flex flex-col items-start gap-2.5 text-sm text-slate-500"
+              className="flex flex-col items-start gap-2.5 text-xs sm:text-sm text-neutral-300"
             >
               {categories
                 .filter((cat) => cat.id !== 'all')
@@ -120,11 +191,13 @@ export function Footer({
                     type="button"
                     onClick={() => {
                       onSelectCategory(cat.id);
-                      document
-                        .getElementById('products-section')
-                        ?.scrollIntoView({ behavior: 'smooth' });
+                      window.setTimeout(() => {
+                        document
+                          .getElementById('products-section')
+                          ?.scrollIntoView({ behavior: 'smooth' });
+                      }, 80);
                     }}
-                    className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
                     {cat.label}
                   </button>
@@ -132,104 +205,15 @@ export function Footer({
             </nav>
           </div>
 
-          {/* Customer Guide */}
-          <div className="lg:col-span-2 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">راهنمای مشتریان</h3>
-            <nav
-              aria-label="لینک‌های راهنمای مشتریان"
-              className="flex flex-col items-start gap-2.5 text-sm text-slate-500"
-            >
-              <button
-                type="button"
-                onClick={onOpenOrders}
-                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                پیگیری سفارش
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGuide('shipping')}
-                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                شرایط ارسال
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGuide('returns')}
-                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                ضمانت بازگشت کالا
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGuide('faq')}
-                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                سوالات متداول
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGuide('privacy')}
-                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                حریم خصوصی
-              </button>
-            </nav>
-          </div>
+          {/* Col 5 (Left): Contact Info + Socials + Newsletter */}
+          <div className="lg:col-span-3 space-y-4">
+            <h3 className="text-sm font-bold text-white">ارتباط با ما</h3>
 
-          {/* Contact Info & eNamad */}
-          <div className="lg:col-span-4 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">
-              راه‌های ارتباطی
-            </h3>
-
-            <ul className="space-y-2.5 text-xs sm:text-sm text-slate-600">
-              {footerSettings.phone.trim() && (
-                <li className="flex items-center gap-2.5">
-                  <Phone
-                    className="w-4 h-4 text-blue-600 shrink-0"
-                    strokeWidth={1.8}
-                  />
-                  <a
-                    href={telHref ? `tel:${telHref}` : undefined}
-                    dir="ltr"
-                    className="tabular-nums hover:text-blue-600 transition-colors"
-                  >
-                    {toPersianDigits(footerSettings.phone)}
-                  </a>
-                </li>
-              )}
-
-              {footerSettings.workingHours.trim() && (
-                <li className="flex items-center gap-2.5">
-                  <Clock
-                    className="w-4 h-4 text-slate-400 shrink-0"
-                    strokeWidth={1.8}
-                  />
-                  <span>{footerSettings.workingHours}</span>
-                </li>
-              )}
-
-              {footerSettings.email.trim() && (
-                <li className="flex items-center gap-2.5">
-                  <Mail
-                    className="w-4 h-4 text-slate-400 shrink-0"
-                    strokeWidth={1.8}
-                  />
-                  <a
-                    href={`mailto:${footerSettings.email.trim()}`}
-                    dir="ltr"
-                    className="hover:text-blue-600 transition-colors truncate"
-                  >
-                    {footerSettings.email}
-                  </a>
-                </li>
-              )}
-
+            <ul className="space-y-2.5 text-xs sm:text-sm text-neutral-200">
               {footerSettings.address.trim() && (
                 <li className="flex items-start gap-2.5">
                   <MapPin
-                    className="w-4 h-4 text-slate-400 shrink-0 mt-0.5"
+                    className="w-4 h-4 text-white shrink-0 mt-0.5"
                     strokeWidth={1.8}
                   />
                   <span className="leading-relaxed">
@@ -237,84 +221,95 @@ export function Footer({
                   </span>
                 </li>
               )}
-            </ul>
 
-            {/* Reserved eNamad Slot */}
-            <div className="pt-1">
-              {safeEnamadUrl ? (
-                <a
-                  href={safeEnamadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
-                >
-                  <ShieldCheck
-                    className="w-5 h-5 text-blue-600 shrink-0"
+              {footerSettings.phone.trim() && (
+                <li className="flex items-center gap-2.5">
+                  <Phone
+                    className="w-4 h-4 text-white shrink-0"
                     strokeWidth={1.8}
                   />
-                  <span className="text-xs font-semibold text-slate-800">
-                    {footerSettings.enamadLabel || 'نماد اعتماد الکترونیک (اینماد)'}
-                  </span>
-                  <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </a>
-              ) : (
-                <div className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70">
-                  <ShieldCheck
-                    className="w-5 h-5 text-slate-400 shrink-0"
-                    strokeWidth={1.7}
+                  <a
+                    href={telHref ? `tel:${telHref}` : undefined}
+                    dir="ltr"
+                    className="tabular-nums hover:text-blue-300 transition-colors"
+                  >
+                    {toPersianDigits(footerSettings.phone)}
+                  </a>
+                </li>
+              )}
+
+              {footerSettings.email.trim() && (
+                <li className="flex items-center gap-2.5">
+                  <Mail
+                    className="w-4 h-4 text-white shrink-0"
+                    strokeWidth={1.8}
                   />
-                  <div className="text-right">
-                    <p className="text-xs font-semibold text-slate-600">
-                      {footerSettings.enamadLabel || 'نماد اعتماد الکترونیک (اینماد)'}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      در حال دریافت تاییدیه رسمی
-                    </p>
-                  </div>
-                </div>
+                  <a
+                    href={`mailto:${footerSettings.email.trim()}`}
+                    dir="ltr"
+                    className="hover:text-blue-300 transition-colors truncate"
+                  >
+                    {footerSettings.email}
+                  </a>
+                </li>
+              )}
+            </ul>
+
+            {socialLinks.length > 0 && (
+              <div className="flex items-center gap-2.5 pt-1">
+                {socialLinks.map(({ label, href, Icon }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                    title={label}
+                    className="w-8 h-8 rounded-full bg-blue-500 hover:bg-blue-400 text-white flex items-center justify-center transition-colors"
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.9} />
+                  </a>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 space-y-2">
+              <p className="text-xs text-neutral-300">
+                جهت اطلاع از آخرین تخفیف‌ها و جشنواره‌ها
+              </p>
+              <form
+                onSubmit={handleNewsletterSubmit}
+                className="flex items-center rounded-full bg-blue-600 p-1 max-w-xs"
+              >
+                <input
+                  type="email"
+                  value={newsletterEmail}
+                  onChange={(e) => {
+                    setNewsletterEmail(e.target.value);
+                    if (newsletterDone) setNewsletterDone(false);
+                  }}
+                  placeholder="وارد کردن ایمیل"
+                  aria-label="وارد کردن ایمیل برای خبرنامه"
+                  className="flex-1 min-w-0 bg-transparent px-3 text-xs text-white placeholder:text-blue-100 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="h-8 px-4 rounded-full bg-white hover:bg-blue-50 text-blue-700 text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                >
+                  ثبت
+                </button>
+              </form>
+              {newsletterDone && (
+                <p className="text-[11px] text-emerald-300">
+                  ایمیل شما با موفقیت ثبت شد.
+                </p>
               )}
             </div>
           </div>
         </div>
 
-        {/* Active Payment Methods Strip */}
-        {activePaymentMethods.length > 0 && (
-          <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-              روش‌های پرداخت فعال:
-            </span>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {activePaymentMethods.map((method) => (
-                <span
-                  key={method.id}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: method.accentHex }}
-                    aria-hidden="true"
-                  />
-                  {method.title}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Bottom Copyright & Back to Top */}
-        <div className="pt-6 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-slate-400 text-center sm:text-right">
-            {footerSettings.copyrightText}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            <ArrowUp className="w-3.5 h-3.5" />
-            <span>بازگشت به بالا</span>
-          </button>
+        <div className="mt-10 pt-5 border-t border-white/10 text-center text-xs text-neutral-300">
+          {footerSettings.copyrightText || 'تمامی حقوق برای کیس لاین محفوظ می‌باشد.'}
         </div>
       </div>
     </footer>

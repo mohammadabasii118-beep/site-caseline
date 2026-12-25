@@ -24,7 +24,7 @@ export function FloatingSupportWidget({
   const hasAnyChannel = Boolean(whatsappHref || telegramHref || telHref);
 
   return (
-    <div className="caseline-no-print fixed bottom-5 left-5 z-40 flex flex-col items-start gap-2.5">
+    <div className="caseline-no-print fixed bottom-20 left-4 md:bottom-5 md:left-5 z-40 flex flex-col items-start gap-2.5">
       {isOpen && (
         <div
           role="dialog"

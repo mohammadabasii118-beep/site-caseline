@@ -4,7 +4,11 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+if (
+  import.meta.env.PROD &&
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator
+) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })

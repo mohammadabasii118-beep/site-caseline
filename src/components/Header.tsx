@@ -3,16 +3,15 @@ import {
   ChevronDown,
   ClipboardList,
   Home,
+  LayoutGrid,
+  MapPin,
   Menu,
   Search,
-  ShoppingBag,
+  ShoppingCart,
   UserRound,
   X,
 } from 'lucide-react';
-import type {
-  CategoryDefinition,
-  CategoryId,
-} from '../types/store';
+import type { CategoryDefinition, CategoryId } from '../types/store';
 import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -32,6 +31,8 @@ interface HeaderProps {
   onOpenOrders: () => void;
   onOpenAccount: () => void;
   onResetHome: () => void;
+  onOpenGuide?: () => void;
+  onOpenBestSellers?: () => void;
 }
 
 export function Header({
@@ -49,6 +50,8 @@ export function Header({
   onOpenOrders,
   onOpenAccount,
   onResetHome,
+  onOpenGuide,
+  onOpenBestSellers,
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<string[]>([
@@ -81,9 +84,7 @@ export function Header({
 
   const scrollToProducts = () => {
     window.setTimeout(() => {
-      document
-        .getElementById('products-section')
-        ?.scrollIntoView({ behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }, 60);
   };
 
@@ -102,107 +103,97 @@ export function Header({
     scrollToProducts();
   };
 
+  const handleScrollToFooter = () => {
+    document
+      .getElementById('footer-contact')
+      ?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleBestSellersClick = () => {
+    if (onOpenBestSellers) {
+      onOpenBestSellers();
+      return;
+    }
+    onResetHome();
+    window.setTimeout(() => {
+      document
+        .getElementById('bestsellers-section')
+        ?.scrollIntoView({ behavior: 'smooth' });
+    }, 80);
+  };
+
   return (
     <>
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2.5 sm:gap-4 lg:gap-6">
-          {/* Right Corner: Hamburger Menu + Brand Wordmark */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsMenuOpen(true)}
-              aria-label="باز کردن منو"
-              aria-expanded={isMenuOpen}
-              className="w-10 h-10 rounded-lg border border-slate-200/80 bg-white hover:bg-slate-100 text-slate-700 hover:text-blue-700 flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Menu className="w-5 h-5" strokeWidth={1.85} />
-            </button>
-
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-100 md:border-b-0">
+        {/* Desktop Row 1 / Mobile Clean Centered Brand */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-center md:justify-between gap-4">
+          <div className="flex items-center gap-5 md:flex-1 min-w-0">
             <button
               type="button"
               onClick={onResetHome}
-              className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md cursor-pointer"
+              className="text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
             >
               کیس <span className="text-blue-600">لاین</span>
             </button>
-          </div>
 
-          {/* Live Search (Desktop & Tablet) */}
-          <div className="hidden md:flex flex-1 max-w-md relative">
-            <Search
-              className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              strokeWidth={1.8}
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="جستجو در نام محصول یا دسته‌بندی..."
-              aria-label="جستجوی زنده محصولات"
-              className="w-full h-10 pr-10 pl-9 rounded-lg bg-slate-100/90 text-sm text-slate-900 placeholder:text-slate-400 border border-transparent focus:border-blue-600 focus:bg-white focus:outline-none transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => onSearchChange('')}
-                aria-label="پاک کردن جستجو"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Left Actions (Simplified cleanly on mobile) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenOrders}
-              aria-label={`سفارش‌های من${
-                ordersCount > 0 ? `، ${toPersianDigits(ordersCount)} سفارش` : ''
-              }`}
-              className="hidden sm:flex h-10 px-3.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50/70 transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <ClipboardList className="w-4 h-4" strokeWidth={1.75} />
-              <span>سفارش‌های من</span>
-              {ordersCount > 0 && (
-                <span className="tabular-nums text-xs font-semibold text-blue-700">
-                  ({toPersianDigits(ordersCount)})
-                </span>
+            <div className="hidden md:flex flex-1 max-w-sm relative">
+              <Search
+                className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.8}
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="نام محصولات مختلف"
+                aria-label="جستجوی محصولات"
+                className="w-full h-10 pr-10 pl-9 rounded-lg bg-[#F4F5F7] text-sm text-slate-900 placeholder:text-slate-400 border border-transparent focus:border-blue-500 focus:bg-white focus:outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="پاک کردن جستجو"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
-            </button>
+            </div>
+          </div>
 
+          {/* Desktop Left Icons */}
+          <div className="hidden md:flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={onOpenAccount}
               aria-label={currentUser ? 'حساب کاربری' : 'ورود یا ثبت‌نام'}
-              className="hidden lg:flex h-10 px-3.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 hover:text-blue-700 hover:bg-blue-50/70 transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              title={
+                currentUser
+                  ? `حساب کاربری (${currentUser.fullName.split(' ')[0]})`
+                  : 'ورود / ثبت‌نام'
+              }
+              className="w-9 h-9 rounded-lg text-slate-700 hover:text-slate-950 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
-              <UserRound className="w-4 h-4" strokeWidth={1.75} />
-              <span className="max-w-[110px] truncate">
-                {currentUser
-                  ? currentUser.fullName.split(' ')[0]
-                  : 'ورود / ثبت‌نام'}
-              </span>
+              <UserRound className="w-[21px] h-[21px]" strokeWidth={1.7} />
             </button>
 
             <button
               type="button"
               onClick={onOpenCart}
               aria-label={`سبد خرید، ${toPersianDigits(cartCount)} کالا`}
-              className="h-10 px-3 sm:px-4 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              className="relative w-10 h-10 rounded-xl bg-[#242424] hover:bg-black text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
-              <ShoppingBag className="w-4 h-4" strokeWidth={1.8} />
-              <span className="hidden sm:inline">سبد خرید</span>
-              <span className="tabular-nums min-w-[20px] h-5 px-1.5 rounded-md bg-white/20 text-white text-xs font-semibold flex items-center justify-center">
+              <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white">
                 {toPersianDigits(cartCount)}
               </span>
             </button>
           </div>
         </div>
 
-        {/* Live Search (Mobile) */}
-        <div className="md:hidden px-3.5 pb-3">
+        {/* Mobile Search Bar */}
+        <div className="md:hidden px-4 pb-3">
           <div className="relative">
             <Search
               className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -212,9 +203,9 @@ export function Header({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="جستجوی محصول..."
-              aria-label="جستجوی زنده محصولات"
-              className="w-full h-10 pr-10 pl-9 rounded-lg bg-slate-100 text-sm text-slate-900 placeholder:text-slate-400 border border-transparent focus:border-blue-600 focus:bg-white focus:outline-none transition-colors"
+              placeholder="نام محصولات مختلف"
+              aria-label="جستجوی محصولات"
+              className="w-full h-10 pr-10 pl-9 rounded-lg bg-[#F4F5F7] text-sm text-slate-900 placeholder:text-slate-400 border border-transparent focus:border-blue-500 focus:bg-white focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
@@ -228,9 +219,116 @@ export function Header({
             )}
           </div>
         </div>
+
+        {/* Desktop Row 2: Secondary Nav Strip */}
+        <div className="hidden md:block border-y border-slate-100 bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between text-[13px] font-medium text-slate-600">
+            <nav aria-label="منوی اصلی" className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(true)}
+                className="inline-flex items-center gap-1.5 text-slate-800 hover:text-blue-600 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LayoutGrid className="w-4 h-4" strokeWidth={1.8} />
+                <span>دسته‌بندی‌ها</span>
+              </button>
+
+              <span className="h-3.5 w-px bg-slate-200" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={handleBestSellersClick}
+                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                پرفروش‌ترین‌ها
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenGuide?.()}
+                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                سوالات متداول
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={onOpenOrders}
+                className="inline-flex items-center gap-1.5 hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <MapPin className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.9} />
+                <span>پیگیری سفارش</span>
+                {ordersCount > 0 && (
+                  <span className="tabular-nums text-[11px] font-semibold text-blue-600">
+                    ({toPersianDigits(ordersCount)})
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleScrollToFooter}
+                className="hover:text-blue-600 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                ارتباط با ما
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* Slide-over Hamburger Menu Drawer (from Right) */}
+      {/* Fixed Mobile Bottom Navigation Bar (matches video) */}
+      <nav
+        aria-label="ناوبری پایین موبایل"
+        className="caseline-no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200/90 h-16 px-2 grid grid-cols-4 items-center"
+      >
+        <button
+          type="button"
+          onClick={onResetHome}
+          className="flex flex-col items-center justify-center gap-1 text-slate-800 active:scale-95 transition-transform cursor-pointer"
+        >
+          <Home className="w-5 h-5" strokeWidth={1.9} />
+          <span className="text-[11px] font-semibold">خانه</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsMenuOpen(true)}
+          className="flex flex-col items-center justify-center gap-1 text-slate-700 active:scale-95 transition-transform cursor-pointer"
+        >
+          <Menu className="w-5 h-5" strokeWidth={1.9} />
+          <span className="text-[11px] font-medium">دسته‌بندی</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCart}
+          className="relative flex flex-col items-center justify-center gap-1 text-slate-700 active:scale-95 transition-transform cursor-pointer"
+        >
+          <span className="relative inline-flex">
+            <ShoppingCart className="w-5 h-5" strokeWidth={1.9} />
+            {cartCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold tabular-nums flex items-center justify-center">
+                {toPersianDigits(cartCount)}
+              </span>
+            )}
+          </span>
+          <span className="text-[11px] font-medium">سبد خرید</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAccount}
+          className="flex flex-col items-center justify-center gap-1 text-slate-700 active:scale-95 transition-transform cursor-pointer"
+        >
+          <UserRound className="w-5 h-5" strokeWidth={1.9} />
+          <span className="text-[11px] font-medium">حساب</span>
+        </button>
+      </nav>
+
+      {/* Slide-over Category & Navigation Drawer */}
       {isMenuOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex justify-start"
@@ -243,7 +341,6 @@ export function Header({
             onClick={(e) => e.stopPropagation()}
             className="animate-drawer-in-right w-[84vw] max-w-xs h-full bg-white shadow-2xl border-l border-slate-200 flex flex-col"
           >
-            {/* Drawer Header */}
             <div className="px-5 h-16 border-b border-slate-200 flex items-center justify-between shrink-0">
               <span className="text-xl font-bold tracking-tight text-slate-900">
                 کیس <span className="text-blue-600">لاین</span>
@@ -258,9 +355,7 @@ export function Header({
               </button>
             </div>
 
-            {/* Drawer Content */}
             <div className="flex-1 overflow-y-auto p-4 space-y-6">
-              {/* Primary Links */}
               <nav aria-label="دسترسی سریع" className="space-y-1">
                 <button
                   type="button"
@@ -287,7 +382,7 @@ export function Header({
                       className="w-4 h-4 text-slate-500"
                       strokeWidth={1.8}
                     />
-                    <span>سفارش‌های من</span>
+                    <span>پیگیری سفارش</span>
                   </span>
                   {ordersCount > 0 && (
                     <span className="tabular-nums text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
@@ -305,7 +400,7 @@ export function Header({
                   className="w-full h-11 px-3 rounded-lg text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center justify-between gap-3 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-3">
-                    <ShoppingBag
+                    <ShoppingCart
                       className="w-4 h-4 text-slate-500"
                       strokeWidth={1.8}
                     />
@@ -336,7 +431,6 @@ export function Header({
                 </button>
               </nav>
 
-              {/* Category Accordion with Subcategories */}
               <div className="pt-4 border-t border-slate-100 space-y-2">
                 <p className="px-3 text-xs font-semibold text-slate-400">
                   دسته‌بندی محصولات
@@ -424,7 +518,6 @@ export function Header({
               </div>
             </div>
 
-            {/* Quiet Drawer Footer */}
             <div className="p-4 border-t border-slate-100 space-y-3">
               <PWAInstallButton variant="drawer" />
               <p className="text-xs text-slate-400 text-center">
