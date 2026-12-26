@@ -40,7 +40,10 @@ import type {
 } from '../types/store';
 import { storeApi, type PublicUserAccount } from '../utils/api';
 import {
+  ALLOWED_RECEIPT_MIME_TYPES,
+  CARD_TO_CARD_REQUIRED_HINT,
   formatPriceToman,
+  normalizeReceiptRef,
   toEnglishDigits,
   toPersianDigits,
 } from '../utils/format';
@@ -515,6 +518,21 @@ export function CartDrawer({
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const extOk = /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (!ALLOWED_RECEIPT_MIME_TYPES.has(file.type.toLowerCase()) && !extOk) {
+      setReceiptError('فرمت تصویر فیش معتبر نیست. لطفاً فقط JPG، PNG یا WebP انتخاب کنید.');
+      if (receiptInputRef.current) {
+        receiptInputRef.current.value = '';
+      }
+      return;
+    }
+    if (file.type && !ALLOWED_RECEIPT_MIME_TYPES.has(file.type.toLowerCase())) {
+      setReceiptError('فرمت تصویر فیش معتبر نیست. لطفاً فقط JPG، PNG یا WebP انتخاب کنید.');
+      if (receiptInputRef.current) {
+        receiptInputRef.current.value = '';
+      }
+      return;
+    }
     setReceiptError(null);
     setIsUploadingReceipt(true);
     try {
@@ -532,18 +550,29 @@ export function CartDrawer({
     }
   };
 
+  const trimmedReceiptRef = receiptRef.trim();
+  const normalizedReceiptRef = normalizeReceiptRef(trimmedReceiptRef);
+  const hasInvalidNonEmptyRef =
+    trimmedReceiptRef.length > 0 && !normalizedReceiptRef;
+  const hasValidReceiptImage = receiptImageUrl.length > 0;
+  const canConfirmCardToCard =
+    !hasInvalidNonEmptyRef && (hasValidReceiptImage || Boolean(normalizedReceiptRef));
+
   const handleConfirmCardToCard = () => {
     if (!pendingCustomer) return;
-    const cleanRef = receiptRef.trim();
-    if (cleanRef.length < 4) {
+    if (hasInvalidNonEmptyRef) {
       setReceiptError(
-        'لطفاً شماره پیگیری واریز یا ۴ رقم آخر کارت مبدا را وارد کنید.'
+        'کد پیگیری باید فقط شامل عدد (فارسی یا انگلیسی) و حداقل ۴ رقم بدون فاصله باشد.'
       );
+      return;
+    }
+    if (!hasValidReceiptImage && !normalizedReceiptRef) {
+      setReceiptError(CARD_TO_CARD_REQUIRED_HINT);
       return;
     }
     setReceiptError(null);
     finalizeOrder(pendingCustomer, {
-      receiptRef: cleanRef,
+      receiptRef: normalizedReceiptRef ?? '',
       receiptImageUrl: receiptImageUrl || undefined,
     });
   };
@@ -1463,30 +1492,41 @@ export function CartDrawer({
                   htmlFor="receipt-ref-input"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  شماره پیگیری واریز یا ۴ رقم آخر کارت مبدا
+                  کد پیگیری واریز (فقط عدد، حداقل ۴ رقم)
                 </label>
                 <input
                   id="receipt-ref-input"
                   type="text"
+                  inputMode="numeric"
                   dir="ltr"
                   value={receiptRef}
                   onChange={(e) => {
                     setReceiptRef(e.target.value);
                     if (receiptError) setReceiptError(null);
+                    if (submitOrderError) setSubmitOrderError(null);
                   }}
                   placeholder="مثلاً 4829 یا 123456789"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left text-slate-900 tabular-nums focus:border-teal-600 focus:bg-white focus:outline-none"
+                  className={`w-full h-10 px-3 rounded-lg border text-sm text-left text-slate-900 tabular-nums focus:bg-white focus:outline-none ${
+                    hasInvalidNonEmptyRef
+                      ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500'
+                      : 'border-slate-200 bg-slate-50 focus:border-teal-600'
+                  }`}
                 />
+                {hasInvalidNonEmptyRef && (
+                  <p className="text-[11px] text-rose-600">
+                    کد پیگیری فقط باید شامل عدد فارسی یا انگلیسی (حداقل ۴ رقم، بدون فاصله) باشد.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-slate-700">
-                  تصویر فیش واریزی (اختیاری)
+                  تصویر فیش واریزی (JPG، PNG یا WebP)
                 </p>
                 <input
                   ref={receiptInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handleReceiptFileChange}
                   className="hidden"
                 />
@@ -1526,8 +1566,12 @@ export function CartDrawer({
                 )}
               </div>
 
+              <p className="text-[11px] leading-relaxed text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-2">
+                {CARD_TO_CARD_REQUIRED_HINT}
+              </p>
+
               {(receiptError || submitOrderError) && (
-                <p className="text-xs text-rose-600">
+                <p className="text-xs text-rose-600 font-medium">
                   {receiptError || submitOrderError}
                 </p>
               )}
@@ -1536,10 +1580,13 @@ export function CartDrawer({
             <div className="space-y-2 pt-2">
               <button
                 type="button"
+                disabled={!canConfirmCardToCard || isSubmittingOrder || isUploadingReceipt}
                 onClick={handleConfirmCardToCard}
-                className="w-full h-11 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+                className="w-full h-11 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
               >
-                ثبت نهایی سفارش و ارسال رسید
+                {isSubmittingOrder
+                  ? 'در حال ثبت سفارش...'
+                  : 'ثبت نهایی سفارش و ارسال رسید'}
               </button>
               <button
                 type="button"

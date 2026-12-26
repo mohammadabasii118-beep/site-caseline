@@ -215,6 +215,26 @@ export const storeApi = {
     });
   },
 
+  resubmitOrderReceipt(
+    orderId: string,
+    payload: {
+      receiptRef?: string;
+      receiptImageUrl?: string;
+      trackingCode?: string;
+      mobile?: string;
+    }
+  ): Promise<{ order: Order }> {
+    const role = userToken ? 'user' : undefined;
+    return apiRequest(
+      `/api/orders/${encodeURIComponent(orderId)}/resubmit-receipt`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      role
+    );
+  },
+
   submitReview(payload: {
     productId: string;
     authorName: string;
@@ -462,11 +482,34 @@ export const adminApi = {
 
   updateOrderStatus(
     orderId: string,
-    status: OrderStatus
-  ): Promise<{ orders: Order[] }> {
+    status: OrderStatus,
+    cancelReason?: string
+  ): Promise<{ orders: Order[]; products: Product[]; users: AdminUserRecord[] }> {
     return apiRequest(
       `/api/admin/orders/${encodeURIComponent(orderId)}/status`,
-      { method: 'PUT', body: JSON.stringify({ status }) },
+      {
+        method: 'PUT',
+        body: JSON.stringify({ status, cancelReason }),
+      },
+      'admin'
+    );
+  },
+
+  reviewOrderPayment(
+    orderId: string,
+    action: 'approve' | 'reject',
+    reason?: string
+  ): Promise<{
+    orders: Order[];
+    users: AdminUserRecord[];
+    updatedOrder: Order;
+  }> {
+    return apiRequest(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/payment-review`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action, reason }),
+      },
       'admin'
     );
   },

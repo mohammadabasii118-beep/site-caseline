@@ -40,3 +40,27 @@ export function getStockLabel(stock: number): {
   }
   return { text: 'موجود در انبار', tone: 'available' };
 }
+
+/**
+ * Validates a card-to-card receipt reference code.
+ * Accepts Persian, Arabic, or English digits only (min 4, max 32 digits).
+ * Rejects internal spaces, letters, symbols, or junk strings.
+ */
+export function normalizeReceiptRef(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const english = toEnglishDigits(trimmed);
+  if (!/^\d{4,32}$/.test(english)) return null;
+  return english;
+}
+
+export const ALLOWED_RECEIPT_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
+
+export const CARD_TO_CARD_REQUIRED_HINT =
+  'برای ثبت نهایی سفارش، آپلود تصویر فیش واریزی یا وارد کردن کد پیگیری الزامی است.';

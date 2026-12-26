@@ -59,6 +59,7 @@ import {
   getModelUnitPrice,
   getVariantStockKey,
 } from '../src/utils/productHelpers.ts';
+import { normalizeReceiptRef } from '../src/utils/format.ts';
 
 const scrypt = promisify(scryptCb);
 
@@ -150,6 +151,108 @@ const MIME_EXT_MAP: Record<string, string> = {
   gif: 'gif',
 };
 
+const RECEIPT_MIME_EXT_MAP: Record<string, string> = {
+  png: 'png',
+  jpeg: 'jpg',
+  jpg: 'jpg',
+  webp: 'webp',
+};
+
+function hasValidImageMagicBytes(buffer: Buffer, ext: string): boolean {
+  if (buffer.length < 12) return false;
+  if (ext === 'jpg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (ext === 'png') {
+    return (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (ext === 'webp') {
+    return (
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  return false;
+}
+
+/**
+ * Strictly validates a card-to-card receipt image (JPG, PNG, WebP only + magic bytes)
+ * and persists it as a real file inside uploads/receipts/ (never Base64 in JSON).
+ */
+export async function saveReceiptImageIfBase64(
+  rawUrl: unknown
+): Promise<{ url?: string; error?: string }> {
+  if (rawUrl === undefined || rawUrl === null || rawUrl === '') {
+    return {};
+  }
+  if (typeof rawUrl !== 'string') {
+    return { error: 'فرمت تصویر فیش واریزی نامعتبر است.' };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return {};
+  if (!trimmed.startsWith('data:image/')) {
+    if (/^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(trimmed)) {
+      return { url: trimmed };
+    }
+    return { error: 'تصویر فیش واریزی باید یک فایل معتبر JPG، PNG یا WebP باشد.' };
+  }
+
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(
+    trimmed
+  );
+  if (!match) {
+    return { error: 'فرمت تصویر فیش مجاز نیست. فقط JPG، PNG و WebP پذیرفته می‌شود.' };
+  }
+
+  const ext = RECEIPT_MIME_EXT_MAP[match[1].toLowerCase()];
+  if (!ext) {
+    return { error: 'فرمت تصویر فیش مجاز نیست. فقط JPG، PNG و WebP پذیرفته می‌شود.' };
+  }
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    return { error: 'حجم تصویر فیش نباید بیشتر از ۵ مگابایت باشد.' };
+  }
+
+  if (!hasValidImageMagicBytes(buffer, ext)) {
+    return { error: 'محتوای فایل انتخاب‌شده یک تصویر معتبر JPG، PNG یا WebP نیست.' };
+  }
+
+  await fs.mkdir(RECEIPTS_DIR, { recursive: true });
+  const filename = `rcpt-${Date.now()}-${randomBytes(16).toString('hex')}.${ext}`;
+  const fullPath = path.resolve(RECEIPTS_DIR, filename);
+  assertSafeUploadPath(fullPath, RECEIPTS_DIR);
+
+  await fs.writeFile(fullPath, buffer, { mode: 0o644 });
+  return { url: `/uploads/receipts/${filename}` };
+}
+
+export async function deleteReceiptFileIfLocal(
+  receiptUrl: string | undefined
+): Promise<void> {
+  if (!receiptUrl) return;
+  const match = /^\/uploads\/receipts\/(rcpt-[a-z0-9-]+\.(jpg|png|webp))$/i.exec(
+    receiptUrl.trim()
+  );
+  if (!match) return;
+  const fullPath = path.resolve(RECEIPTS_DIR, match[1]);
+  try {
+    assertSafeUploadPath(fullPath, RECEIPTS_DIR);
+    await fs.unlink(fullPath);
+  } catch {
+    // Ignore missing files during cleanup
+  }
+}
+
 /**
  * Extracts a validated Base64 data:image URL into a real file inside /uploads/
  * and returns its lightweight public URL (e.g. /uploads/img-...jpg).
@@ -159,6 +262,10 @@ export async function saveImageIfBase64(
   rawUrl: unknown,
   scope: 'public' | 'receipt' = 'public'
 ): Promise<string | undefined> {
+  if (scope === 'receipt') {
+    const res = await saveReceiptImageIfBase64(rawUrl);
+    return res.url;
+  }
   const sanitized = sanitizeImageUrl(rawUrl);
   if (!sanitized) return undefined;
   if (!sanitized.startsWith('data:image/')) return sanitized;
@@ -176,16 +283,13 @@ export async function saveImageIfBase64(
     return undefined;
   }
 
-  const targetDir = scope === 'receipt' ? RECEIPTS_DIR : UPLOADS_DIR;
-  await fs.mkdir(targetDir, { recursive: true });
-  const prefix = scope === 'receipt' ? 'rcpt' : 'img';
-  const randLen = scope === 'receipt' ? 16 : 6;
-  const filename = `${prefix}-${Date.now()}-${randomBytes(randLen).toString('hex')}.${ext}`;
-  const fullPath = path.resolve(targetDir, filename);
-  assertSafeUploadPath(fullPath, targetDir);
+  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+  const filename = `img-${Date.now()}-${randomBytes(6).toString('hex')}.${ext}`;
+  const fullPath = path.resolve(UPLOADS_DIR, filename);
+  assertSafeUploadPath(fullPath, UPLOADS_DIR);
 
   await fs.writeFile(fullPath, buffer, { mode: 0o644 });
-  return scope === 'receipt' ? `/uploads/receipts/${filename}` : `/uploads/${filename}`;
+  return `/uploads/${filename}`;
 }
 
 export async function saveUploadedBuffer(
@@ -280,6 +384,7 @@ const VALID_ORDER_STATUSES = new Set<OrderStatus>([
   'در حال آماده‌سازی',
   'ارسال شده',
   'تحویل داده شده',
+  'لغو شده',
 ]);
 
 const VALID_REVIEW_STATUSES = new Set<ReviewStatus>([
@@ -591,7 +696,8 @@ export function getAdminUsersWithStats(db: ServerDatabaseSchema): AdminUserRecor
     const userOrders = db.orders.filter(
       (o) => o.userId === u.id || o.customer.mobile === u.mobile
     );
-    const totalSpent = userOrders.reduce(
+    const activeOrders = userOrders.filter((o) => o.status !== 'لغو شده');
+    const totalSpent = activeOrders.reduce(
       (sum, o) => sum + (Number(o.totalAmount) || 0),
       0
     );
@@ -600,7 +706,7 @@ export function getAdminUsersWithStats(db: ServerDatabaseSchema): AdminUserRecor
       role: pub.role ?? 'user',
       partnerDiscount: pub.partnerDiscount ?? 0,
       isBlocked: Boolean(pub.isBlocked),
-      ordersCount: userOrders.length,
+      ordersCount: activeOrders.length,
       totalSpent,
     };
   });
@@ -884,6 +990,51 @@ export function createAuthoritativeOrder(
     return { error: 'روش پرداخت معتبر نیست.' };
   }
 
+  let validatedReceiptRef: string | undefined;
+  let validatedReceiptImageUrl: string | undefined;
+
+  if (paymentMethodDef.id === 'card_to_card') {
+    const rawRef =
+      typeof input.payment.receiptRef === 'string'
+        ? input.payment.receiptRef.trim()
+        : '';
+    if (rawRef) {
+      const normalizedRef = normalizeReceiptRef(rawRef);
+      if (!normalizedRef) {
+        return {
+          error:
+            'کد پیگیری کارت‌به‌کارت باید فقط شامل عدد (حداقل ۴ رقم، بدون فاصله یا حروف) باشد.',
+        };
+      }
+      validatedReceiptRef = normalizedRef;
+    }
+
+    const rawImg =
+      typeof input.payment.receiptImageUrl === 'string'
+        ? input.payment.receiptImageUrl.trim()
+        : '';
+    if (
+      rawImg &&
+      /^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(rawImg)
+    ) {
+      validatedReceiptImageUrl = rawImg;
+    }
+
+    if (!validatedReceiptImageUrl && !validatedReceiptRef) {
+      return {
+        error:
+          'برای ثبت نهایی سفارش کارت‌به‌کارت، آپلود تصویر فیش واریزی (JPG، PNG یا WebP) یا وارد کردن کد پیگیری معتبر (حداقل ۴ رقم) الزامی است.',
+      };
+    }
+  } else {
+    validatedReceiptRef =
+      typeof input.payment.receiptRef === 'string' &&
+      input.payment.receiptRef.trim()
+        ? input.payment.receiptRef.trim().slice(0, 80)
+        : undefined;
+    validatedReceiptImageUrl = sanitizeImageUrl(input.payment.receiptImageUrl);
+  }
+
   const shippingMethod =
     db.shippingSettings.methods.find(
       (m) => m.id === input.shippingMethodId && m.enabled
@@ -1039,12 +1190,8 @@ export function createAuthoritativeOrder(
       paymentMethodDef.installmentCount > 1
         ? Math.ceil(totalAmount / paymentMethodDef.installmentCount)
         : totalAmount,
-    receiptRef:
-      typeof input.payment.receiptRef === 'string' &&
-      input.payment.receiptRef.trim()
-        ? input.payment.receiptRef.trim().slice(0, 80)
-        : undefined,
-    receiptImageUrl: sanitizeImageUrl(input.payment.receiptImageUrl),
+    receiptRef: validatedReceiptRef,
+    receiptImageUrl: validatedReceiptImageUrl,
   };
 
   // Apply stock deductions
@@ -1098,6 +1245,241 @@ export function createAuthoritativeOrder(
 
   db.orders.unshift(newOrder);
   return { order: newOrder };
+}
+
+function restoreStockForOrder(db: ServerDatabaseSchema, order: ServerOrder): void {
+  if (order.stockRestored) return;
+  for (const item of order.items) {
+    const qty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+    if (qty <= 0) continue;
+    const product = db.products.find((p) => p.id === item.productId);
+    if (!product) continue;
+
+    const vKey = getVariantStockKey(item.colorName, item.selectedModel);
+    const hasVariantOverride = Boolean(
+      product.variantStocks &&
+        Object.prototype.hasOwnProperty.call(product.variantStocks, vKey) &&
+        typeof product.variantStocks[vKey] === 'number'
+    );
+    if (hasVariantOverride && product.variantStocks) {
+      product.variantStocks[vKey] = Math.max(
+        0,
+        (product.variantStocks[vKey] ?? 0) + qty
+      );
+    } else {
+      product.stock = Math.max(0, (product.stock ?? 0) + qty);
+    }
+  }
+  order.stockRestored = true;
+}
+
+function deductStockForOrder(
+  db: ServerDatabaseSchema,
+  order: ServerOrder
+): { ok: boolean; error?: string } {
+  if (!order.stockRestored) return { ok: true };
+
+  // Pre-check stock availability across all items before deducting
+  const fallbackDeductions = new Map<string, number>();
+  const variantDeductions = new Map<string, Map<string, number>>();
+
+  for (const item of order.items) {
+    const qty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+    if (qty <= 0) continue;
+    const product = db.products.find((p) => p.id === item.productId);
+    if (!product) continue;
+
+    const vKey = getVariantStockKey(item.colorName, item.selectedModel);
+    const hasVariantOverride = Boolean(
+      product.variantStocks &&
+        Object.prototype.hasOwnProperty.call(product.variantStocks, vKey) &&
+        typeof product.variantStocks[vKey] === 'number'
+    );
+
+    if (hasVariantOverride) {
+      const pMap = variantDeductions.get(product.id) ?? new Map<string, number>();
+      const already = pMap.get(vKey) ?? 0;
+      const available = Math.max(0, (product.variantStocks?.[vKey] ?? 0) - already);
+      if (qty > available) {
+        return {
+          ok: false,
+          error: `برای فعال‌سازی مجدد سفارش، موجودی «${product.name}» (${item.colorName} · ${item.selectedModel}) کافی نیست.`,
+        };
+      }
+      pMap.set(vKey, already + qty);
+      variantDeductions.set(product.id, pMap);
+    } else {
+      const already = fallbackDeductions.get(product.id) ?? 0;
+      const available = Math.max(0, (product.stock ?? 0) - already);
+      if (qty > available) {
+        return {
+          ok: false,
+          error: `برای فعال‌سازی مجدد سفارش، موجودی «${product.name}» در انبار کافی نیست.`,
+        };
+      }
+      fallbackDeductions.set(product.id, already + qty);
+    }
+  }
+
+  for (const product of db.products) {
+    const deductedFallback = fallbackDeductions.get(product.id) ?? 0;
+    const deductedVariants = variantDeductions.get(product.id);
+    if (deductedFallback > 0) {
+      product.stock = Math.max(0, product.stock - deductedFallback);
+    }
+    if (deductedVariants && product.variantStocks) {
+      for (const [vKey, qty] of deductedVariants.entries()) {
+        product.variantStocks[vKey] = Math.max(
+          0,
+          (product.variantStocks[vKey] ?? 0) - qty
+        );
+      }
+    }
+  }
+  order.stockRestored = false;
+  return { ok: true };
+}
+
+export function updateOrderStatusWithStock(
+  db: ServerDatabaseSchema,
+  orderId: string,
+  nextStatus: OrderStatus,
+  cancelReason?: string
+): { order?: ServerOrder; error?: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { error: 'سفارش مورد نظر یافت نشد.' };
+  }
+
+  const prevStatus = order.status;
+  if (nextStatus === 'لغو شده') {
+    restoreStockForOrder(db, order);
+    order.status = 'لغو شده';
+    if (!order.cancelledAt) {
+      order.cancelledAt = new Date().toISOString();
+    }
+    if (typeof cancelReason === 'string') {
+      const cleaned = cancelReason.trim().slice(0, 300);
+      order.cancelReason = cleaned || undefined;
+    }
+    return { order };
+  }
+
+  if (prevStatus === 'لغو شده') {
+    const deductResult = deductStockForOrder(db, order);
+    if (!deductResult.ok) {
+      return { error: deductResult.error };
+    }
+    order.cancelReason = undefined;
+    order.cancelledAt = undefined;
+  }
+
+  order.status = nextStatus;
+  return { order };
+}
+
+export function reviewOrderPayment(
+  db: ServerDatabaseSchema,
+  orderId: string,
+  action: 'approve' | 'reject',
+  reason?: string
+): { order?: ServerOrder; error?: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { error: 'سفارش مورد نظر یافت نشد.' };
+  }
+  if (order.status === 'لغو شده') {
+    return { error: 'امکان بررسی رسید سفارش لغوشده وجود ندارد.' };
+  }
+  if (!order.payment || order.payment.methodId !== 'card_to_card') {
+    return { error: 'این سفارش از نوع کارت‌به‌کارت نیست.' };
+  }
+
+  if (action === 'approve') {
+    order.payment.status = 'پرداخت تایید شده';
+    order.payment.reviewedAt = new Date().toISOString();
+    order.payment.rejectionReason = undefined;
+    if (order.status === 'در حال بررسی') {
+      order.status = 'در حال آماده‌سازی';
+    }
+    return { order };
+  }
+
+  const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 300) : '';
+  if (!cleanReason) {
+    return { error: 'لطفاً دلیل رد رسید را وارد کنید.' };
+  }
+  order.payment.status = 'رسید رد شد';
+  order.payment.reviewedAt = new Date().toISOString();
+  order.payment.rejectionReason = cleanReason;
+  return { order };
+}
+
+export function resubmitOrderReceipt(
+  db: ServerDatabaseSchema,
+  orderId: string,
+  input: {
+    receiptRef?: string;
+    receiptImageUrl?: string;
+  }
+): { order?: ServerOrder; previousReceiptUrl?: string; error?: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { error: 'سفارش مورد نظر یافت نشد.' };
+  }
+  if (order.status === 'لغو شده') {
+    return { error: 'این سفارش لغو شده است و امکان ارسال رسید جدید وجود ندارد.' };
+  }
+  if (!order.payment || order.payment.methodId !== 'card_to_card') {
+    return { error: 'این سفارش از نوع کارت‌به‌کارت نیست.' };
+  }
+  if (order.payment.status !== 'رسید رد شد') {
+    return { error: 'فقط برای رسیدهای ردشده امکان ارسال مجدد وجود دارد.' };
+  }
+
+  let normalizedRef: string | undefined;
+  const rawRef =
+    typeof input.receiptRef === 'string' ? input.receiptRef.trim() : '';
+  if (rawRef) {
+    const validRef = normalizeReceiptRef(rawRef);
+    if (!validRef) {
+      return {
+        error:
+          'کد پیگیری باید فقط شامل عدد (حداقل ۴ رقم، بدون فاصله یا حروف) باشد.',
+      };
+    }
+    normalizedRef = validRef;
+  }
+
+  const rawImg =
+    typeof input.receiptImageUrl === 'string' ? input.receiptImageUrl.trim() : '';
+  const validImg =
+    rawImg && /^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(rawImg)
+      ? rawImg
+      : undefined;
+
+  if (!validImg && !normalizedRef) {
+    return {
+      error:
+        'لطفاً تصویر جدید فیش واریزی (JPG، PNG یا WebP) یا کد پیگیری معتبر (حداقل ۴ رقم) را وارد کنید.',
+    };
+  }
+
+  const previousReceiptUrl =
+    validImg && order.payment.receiptImageUrl && order.payment.receiptImageUrl !== validImg
+      ? order.payment.receiptImageUrl
+      : undefined;
+
+  if (validImg) {
+    order.payment.receiptImageUrl = validImg;
+  }
+  order.payment.receiptRef = normalizedRef ?? (validImg ? undefined : order.payment.receiptRef);
+  order.payment.status = 'در انتظار تایید رسید کارت‌به‌کارت';
+  order.payment.rejectionReason = undefined;
+  order.payment.reviewedAt = undefined;
+  order.payment.resubmittedAt = new Date().toISOString();
+
+  return { order, previousReceiptUrl };
 }
 
 export function isValidOrderStatus(status: unknown): status is OrderStatus {

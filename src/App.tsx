@@ -862,6 +862,28 @@ export default function App() {
     return found;
   };
 
+  const handleResubmitOrderReceipt = async (
+    order: Order,
+    payload: { receiptRef?: string; receiptImageUrl?: string }
+  ): Promise<Order> => {
+    const res = await storeApi.resubmitOrderReceipt(order.id, {
+      ...payload,
+      trackingCode: order.trackingCode,
+      mobile: order.customer.mobile,
+    });
+    const updated = res.order;
+    setUserOrders((prev) =>
+      prev.map((o) => (o.id === updated.id ? updated : o))
+    );
+    setGuestOrders((prev) =>
+      prev.map((o) => (o.id === updated.id ? updated : o))
+    );
+    setToastMessage(
+      'رسید جدید با موفقیت ارسال شد و دوباره در انتظار تایید قرار گرفت.'
+    );
+    return updated;
+  };
+
   const handleToggleWishlist = (productId: string) => {
     const exists = wishlistIds.includes(productId);
     setWishlistIds((prev) =>
@@ -1010,12 +1032,41 @@ export default function App() {
       .catch((err) => showErrorToast(err));
   };
 
-  const handleUpdateOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
+  const handleUpdateOrderStatus = (
+    orderId: string,
+    nextStatus: OrderStatus,
+    cancelReason?: string
+  ) => {
     void adminApi
-      .updateOrderStatus(orderId, nextStatus)
+      .updateOrderStatus(orderId, nextStatus, cancelReason)
       .then((res) => {
         setAdminOrders(res.orders);
-        setToastMessage(`وضعیت سفارش به «${nextStatus}» تغییر کرد.`);
+        if (Array.isArray(res.products)) setProducts(res.products);
+        if (Array.isArray(res.users)) setAdminUsers(res.users);
+        setToastMessage(
+          nextStatus === 'لغو شده'
+            ? 'سفارش لغو شد و موجودی اقلام به انبار بازگردانده شد.'
+            : `وضعیت سفارش به «${nextStatus}» تغییر کرد.`
+        );
+      })
+      .catch((err) => showErrorToast(err));
+  };
+
+  const handleReviewOrderPayment = (
+    orderId: string,
+    action: 'approve' | 'reject',
+    reason?: string
+  ) => {
+    void adminApi
+      .reviewOrderPayment(orderId, action, reason)
+      .then((res) => {
+        setAdminOrders(res.orders);
+        if (Array.isArray(res.users)) setAdminUsers(res.users);
+        setToastMessage(
+          action === 'approve'
+            ? 'پرداخت کارت‌به‌کارت تایید شد.'
+            : 'رسید پرداخت رد شد و دلیل آن برای مشتری نمایش داده می‌شود.'
+        );
       })
       .catch((err) => showErrorToast(err));
   };
@@ -1246,6 +1297,7 @@ export default function App() {
           onSaveProduct={handleSaveProduct}
           onDeleteProduct={handleDeleteProduct}
           onUpdateOrderStatus={handleUpdateOrderStatus}
+          onReviewOrderPayment={handleReviewOrderPayment}
           onResetDemoProducts={handleResetDemoProducts}
           onAddSubcategory={handleAddSubcategory}
           onRemoveSubcategory={handleRemoveSubcategory}
@@ -1456,6 +1508,7 @@ export default function App() {
           <OrdersPage
             orders={customerVisibleOrders}
             onTrackOrder={handleTrackOrder}
+            onResubmitReceipt={handleResubmitOrderReceipt}
             onBackHome={() => navigate({ name: 'home' })}
           />
         )}

@@ -27,6 +27,7 @@ import {
   assertSafeDataPath,
   createAuthoritativeOrder,
   DATA_DIR,
+  deleteReceiptFileIfLocal,
   externalizeImagesInDb,
   externalizeProductImages,
   getAdminStateSnapshot,
@@ -40,6 +41,8 @@ import {
   loadDb,
   mutateDb,
   normalizeUserRole,
+  resubmitOrderReceipt,
+  reviewOrderPayment,
   sanitizeDiscountRule,
   sanitizeFooterSettings,
   sanitizeGatewayConfig,
@@ -47,6 +50,8 @@ import {
   sanitizeProductInput,
   sanitizePublicUser,
   saveImageIfBase64,
+  saveReceiptImageIfBase64,
+  updateOrderStatusWithStock,
   UPLOADS_DIR,
   verifyPlaintextConstantTime,
   verifySecret,
@@ -566,10 +571,25 @@ app.post('/api/orders', async (req, res) => {
     return;
   }
   const userId = session.userId;
-  const savedReceiptUrl = await saveImageIfBase64(
-    req.body?.payment?.receiptImageUrl,
-    'receipt'
-  );
+  const rawMethodId = req.body?.payment?.methodId;
+  let savedReceiptUrl: string | undefined;
+
+  if (rawMethodId === 'card_to_card') {
+    const saved = await saveReceiptImageIfBase64(
+      req.body?.payment?.receiptImageUrl
+    );
+    if (saved.error) {
+      res.status(400).json({ error: saved.error });
+      return;
+    }
+    savedReceiptUrl = saved.url;
+  } else if (req.body?.payment?.receiptImageUrl) {
+    savedReceiptUrl = await saveImageIfBase64(
+      req.body?.payment?.receiptImageUrl,
+      'receipt'
+    );
+  }
+
   const result = await mutateDb((db) =>
     createAuthoritativeOrder(db, {
       items: req.body?.items,
@@ -577,7 +597,7 @@ app.post('/api/orders', async (req, res) => {
       discountCode: req.body?.discountCode ?? null,
       shippingMethodId: req.body?.shippingMethodId,
       payment: {
-        methodId: req.body?.payment?.methodId,
+        methodId: rawMethodId,
         receiptRef: req.body?.payment?.receiptRef,
         receiptImageUrl: savedReceiptUrl,
       },
@@ -585,11 +605,94 @@ app.post('/api/orders', async (req, res) => {
     })
   );
   if (!result.order) {
+    if (savedReceiptUrl && typeof req.body?.payment?.receiptImageUrl === 'string' && req.body.payment.receiptImageUrl.startsWith('data:image/')) {
+      await deleteReceiptFileIfLocal(savedReceiptUrl);
+    }
     res.status(400).json({ error: result.error || 'خطا در ثبت سفارش.' });
     return;
   }
   res.status(201).json({ order: result.order });
   void sendOrderNotificationToAdmin(result.order);
+});
+
+app.post('/api/orders/:id/resubmit-receipt', async (req, res) => {
+  if (!checkRateLimit(req, res, 'receipt-resubmit', 15)) return;
+  const orderId = String(req.params.id || '').trim();
+  const session = getValidSession(req);
+  const trackingCode =
+    typeof req.body?.trackingCode === 'string'
+      ? req.body.trackingCode.trim().toUpperCase()
+      : '';
+  const mobile =
+    typeof req.body?.mobile === 'string' ? req.body.mobile.trim() : '';
+
+  const dbCheck = await loadDb();
+  const existing = dbCheck.orders.find((o) => o.id === orderId);
+  if (!existing) {
+    res.status(404).json({ error: 'سفارش مورد نظر پیدا نشد.' });
+    return;
+  }
+
+  let authorized = false;
+  if (session && session.role === 'user' && session.userId) {
+    const u = dbCheck.users.find((usr) => usr.id === session.userId);
+    if (u && !u.isBlocked) {
+      if (existing.userId === u.id || existing.customer.mobile === u.mobile) {
+        authorized = true;
+      }
+    }
+  }
+  if (
+    !authorized &&
+    trackingCode &&
+    IRAN_MOBILE_REGEX.test(mobile) &&
+    existing.trackingCode.toUpperCase() === trackingCode &&
+    existing.customer.mobile === mobile
+  ) {
+    authorized = true;
+  }
+
+  if (!authorized) {
+    res.status(403).json({ error: 'شما اجازه ویرایش رسید این سفارش را ندارید.' });
+    return;
+  }
+
+  const rawImageInput = req.body?.receiptImageUrl;
+  const isNewBase64 =
+    typeof rawImageInput === 'string' && rawImageInput.startsWith('data:image/');
+  let savedReceiptUrl: string | undefined;
+  if (rawImageInput) {
+    const saved = await saveReceiptImageIfBase64(rawImageInput);
+    if (saved.error) {
+      res.status(400).json({ error: saved.error });
+      return;
+    }
+    savedReceiptUrl = saved.url;
+  }
+
+  const result = await mutateDb((db) =>
+    resubmitOrderReceipt(db, orderId, {
+      receiptRef:
+        typeof req.body?.receiptRef === 'string'
+          ? req.body.receiptRef
+          : undefined,
+      receiptImageUrl: savedReceiptUrl,
+    })
+  );
+
+  if (!result.order) {
+    if (isNewBase64 && savedReceiptUrl) {
+      await deleteReceiptFileIfLocal(savedReceiptUrl);
+    }
+    res.status(400).json({ error: result.error || 'خطا در ارسال مجدد رسید.' });
+    return;
+  }
+
+  if (result.previousReceiptUrl) {
+    await deleteReceiptFileIfLocal(result.previousReceiptUrl);
+  }
+
+  res.json({ order: result.order });
 });
 
 // Safe single-order tracking requiring matching trackingCode + mobile
@@ -1443,12 +1546,66 @@ app.put('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
     res.status(400).json({ error: 'وضعیت سفارش معتبر نیست.' });
     return;
   }
-  const orders = await mutateDb((db) => {
-    const order = db.orders.find((o) => o.id === req.params.id);
-    if (order) order.status = status;
-    return db.orders;
+  const cancelReason =
+    typeof req.body?.cancelReason === 'string'
+      ? req.body.cancelReason
+      : undefined;
+
+  const result = await mutateDb((db) => {
+    const updated = updateOrderStatusWithStock(
+      db,
+      String(req.params.id),
+      status,
+      cancelReason
+    );
+    if (!updated.order) {
+      return { error: updated.error || 'خطا در تغییر وضعیت سفارش.' };
+    }
+    return {
+      orders: db.orders,
+      products: db.products,
+      users: getAdminUsersWithStats(db),
+    };
   });
-  res.json({ orders });
+
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/admin/orders/:id/payment-review', requireAdmin, async (req, res) => {
+  const action = req.body?.action;
+  if (action !== 'approve' && action !== 'reject') {
+    res.status(400).json({ error: 'عملیات بررسی رسید معتبر نیست.' });
+    return;
+  }
+  const reason =
+    typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+
+  const result = await mutateDb((db) => {
+    const updated = reviewOrderPayment(
+      db,
+      String(req.params.id),
+      action,
+      reason
+    );
+    if (!updated.order) {
+      return { error: updated.error || 'خطا در بررسی رسید پرداخت.' };
+    }
+    return {
+      orders: db.orders,
+      users: getAdminUsersWithStats(db),
+      updatedOrder: updated.order,
+    };
+  });
+
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json(result);
 });
 
 app.put('/api/admin/orders/:id/postal', requireAdmin, async (req, res) => {

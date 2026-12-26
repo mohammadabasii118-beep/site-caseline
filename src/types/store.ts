@@ -79,7 +79,8 @@ export type OrderStatus =
   | 'در حال بررسی'
   | 'در حال آماده‌سازی'
   | 'ارسال شده'
-  | 'تحویل داده شده';
+  | 'تحویل داده شده'
+  | 'لغو شده';
 
 export interface DiscountRule {
   id?: string;
@@ -218,17 +219,24 @@ export interface UserAccount {
   createdAt: string;
 }
 
+export type OrderPaymentStatus =
+  | 'پرداخت شده (آزمایشی)'
+  | 'در انتظار پرداخت در محل'
+  | 'در انتظار تایید رسید کارت‌به‌کارت'
+  | 'پرداخت تایید شده'
+  | 'رسید رد شد';
+
 export interface OrderPaymentInfo {
   methodId: PaymentMethodId;
   methodTitle: string;
-  status:
-    | 'پرداخت شده (آزمایشی)'
-    | 'در انتظار پرداخت در محل'
-    | 'در انتظار تایید رسید کارت‌به‌کارت';
+  status: OrderPaymentStatus;
   installmentCount: number;
   installmentAmount: number;
   receiptRef?: string;
   receiptImageUrl?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  resubmittedAt?: string;
 }
 
 export interface Order {
@@ -246,6 +254,9 @@ export interface Order {
   totalAmount: number;
   payment?: OrderPaymentInfo;
   shipping?: OrderShippingInfo;
+  stockRestored?: boolean;
+  cancelReason?: string;
+  cancelledAt?: string;
 }
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected';

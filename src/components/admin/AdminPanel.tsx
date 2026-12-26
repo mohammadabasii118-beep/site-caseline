@@ -41,6 +41,7 @@ import type {
   GatewayConfigsMap,
   HeroBannerSettings,
   Order,
+  OrderPaymentStatus,
   OrderStatus,
   PartnerSettings,
   PaymentMethodId,
@@ -91,7 +92,39 @@ const ORDER_STATUS_OPTIONS: OrderStatus[] = [
   'در حال آماده‌سازی',
   'ارسال شده',
   'تحویل داده شده',
+  'لغو شده',
 ];
+
+function getAdminPaymentBadge(status: OrderPaymentStatus) {
+  if (status === 'پرداخت تایید شده') {
+    return {
+      label: 'پرداخت تایید شده',
+      className: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+    };
+  }
+  if (status === 'رسید رد شد') {
+    return {
+      label: 'رسید رد شد',
+      className: 'bg-rose-50 text-rose-700 border border-rose-200/80',
+    };
+  }
+  if (status === 'در انتظار تایید رسید کارت‌به‌کارت') {
+    return {
+      label: 'در انتظار تایید رسید',
+      className: 'bg-amber-50 text-amber-800 border border-amber-200/80',
+    };
+  }
+  if (status === 'در انتظار پرداخت در محل') {
+    return {
+      label: 'در انتظار پرداخت در محل',
+      className: 'bg-slate-100 text-slate-700 border border-slate-200',
+    };
+  }
+  return {
+    label: status,
+    className: 'bg-blue-50 text-blue-700 border border-blue-200/80',
+  };
+}
 
 interface AdminPanelProps {
   isOpen: boolean;
@@ -109,7 +142,16 @@ interface AdminPanelProps {
   onLogout: () => void;
   onSaveProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
-  onUpdateOrderStatus: (orderId: string, nextStatus: OrderStatus) => void;
+  onUpdateOrderStatus: (
+    orderId: string,
+    nextStatus: OrderStatus,
+    cancelReason?: string
+  ) => void;
+  onReviewOrderPayment: (
+    orderId: string,
+    action: 'approve' | 'reject',
+    reason?: string
+  ) => void;
   onResetDemoProducts: () => void;
   onAddSubcategory: (categoryId: CategoryId, name: string) => void;
   onRemoveSubcategory: (categoryId: CategoryId, name: string) => void;
@@ -165,6 +207,7 @@ export function AdminPanel({
   onSaveProduct,
   onDeleteProduct,
   onUpdateOrderStatus,
+  onReviewOrderPayment,
   onResetDemoProducts,
   onAddSubcategory,
   onRemoveSubcategory,
@@ -217,11 +260,17 @@ export function AdminPanel({
 
   // Orders state
   const [orderStatusFilter, setOrderStatusFilter] = useState<
-    OrderStatus | 'all'
+    OrderStatus | 'all' | 'pending_receipt'
   >('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [printingOrder, setPrintingOrder] = useState<Order | null>(null);
   const [postalDrafts, setPostalDrafts] = useState<Record<string, string>>({});
+  const [receiptLightboxUrl, setReceiptLightboxUrl] = useState<string | null>(null);
+  const [rejectingOrder, setRejectingOrder] = useState<Order | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [cancellingOrder, setCancellingOrder] = useState<Order | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   // Settings state
   const [currentPassInput, setCurrentPassInput] = useState('');
@@ -237,6 +286,18 @@ export function AdminPanel({
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (receiptLightboxUrl) {
+          setReceiptLightboxUrl(null);
+          return;
+        }
+        if (rejectingOrder) {
+          setRejectingOrder(null);
+          return;
+        }
+        if (cancellingOrder) {
+          setCancellingOrder(null);
+          return;
+        }
         onClose();
       }
     };
@@ -247,7 +308,7 @@ export function AdminPanel({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, receiptLightboxUrl, rejectingOrder, cancellingOrder]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -282,9 +343,46 @@ export function AdminPanel({
     };
   }, [isOpen, isAuthenticated, onAuthenticated]);
 
-  const totalSales = useMemo(
-    () => orders.reduce((sum, order) => sum + order.totalAmount, 0),
+  const activeOrders = useMemo(
+    () => orders.filter((order) => order.status !== 'لغو شده'),
     [orders]
+  );
+
+  const cancelledOrdersCount = useMemo(
+    () => orders.length - activeOrders.length,
+    [orders.length, activeOrders.length]
+  );
+
+  const totalSales = useMemo(
+    () => activeOrders.reduce((sum, order) => sum + order.totalAmount, 0),
+    [activeOrders]
+  );
+
+  const confirmedSales = useMemo(
+    () =>
+      activeOrders
+        .filter(
+          (order) =>
+            order.payment?.status === 'پرداخت تایید شده' ||
+            order.payment?.status === 'پرداخت شده (آزمایشی)'
+        )
+        .reduce((sum, order) => sum + order.totalAmount, 0),
+    [activeOrders]
+  );
+
+  const pendingSales = useMemo(
+    () => Math.max(0, totalSales - confirmedSales),
+    [totalSales, confirmedSales]
+  );
+
+  const pendingReceiptsCount = useMemo(
+    () =>
+      activeOrders.filter(
+        (order) =>
+          order.payment?.methodId === 'card_to_card' &&
+          order.payment?.status === 'در انتظار تایید رسید کارت‌به‌کارت'
+      ).length,
+    [activeOrders]
   );
 
   const activeProductsCount = useMemo(
@@ -309,6 +407,14 @@ export function AdminPanel({
 
   const filteredOrders = useMemo(() => {
     if (orderStatusFilter === 'all') return orders;
+    if (orderStatusFilter === 'pending_receipt') {
+      return orders.filter(
+        (order) =>
+          order.status !== 'لغو شده' &&
+          order.payment?.methodId === 'card_to_card' &&
+          order.payment?.status === 'در انتظار تایید رسید کارت‌به‌کارت'
+      );
+    }
     return orders.filter((order) => order.status === orderStatusFilter);
   }, [orders, orderStatusFilter]);
 
@@ -692,11 +798,16 @@ export function AdminPanel({
                 >
                   <Icon className="w-4 h-4 shrink-0" strokeWidth={1.85} />
                   <span>{label}</span>
-                  {id === 'orders' && orders.length > 0 && (
-                    <span className="mr-auto text-xs tabular-nums text-slate-400">
-                      {toPersianDigits(orders.length)}
-                    </span>
-                  )}
+                  {id === 'orders' &&
+                    (pendingReceiptsCount > 0 ? (
+                      <span className="mr-auto px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold tabular-nums">
+                        {toPersianDigits(pendingReceiptsCount)}
+                      </span>
+                    ) : orders.length > 0 ? (
+                      <span className="mr-auto text-xs tabular-nums text-slate-400">
+                        {toPersianDigits(orders.length)}
+                      </span>
+                    ) : null)}
                   {id === 'users' &&
                     (() => {
                       const pending = users.filter(
@@ -754,20 +865,51 @@ export function AdminPanel({
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
                     <p className="text-xs font-medium text-slate-500">
-                      مجموع فروش
+                      مجموع فروش (بدون لغوشده‌ها)
                     </p>
                     <p className="text-2xl font-bold text-blue-900 tabular-nums">
                       {formatPriceToman(totalSales)}
                     </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] pt-1 border-t border-slate-100 tabular-nums">
+                      <span className="text-emerald-700 font-medium">
+                        تاییدشده: {formatPriceToman(confirmedSales)}
+                      </span>
+                      <span className="text-amber-700 font-medium">
+                        در انتظار: {formatPriceToman(pendingSales)}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
                     <p className="text-xs font-medium text-slate-500">
-                      تعداد کل سفارش‌ها
+                      سفارش‌های فعال
                     </p>
                     <p className="text-2xl font-bold text-slate-900 tabular-nums">
-                      {toPersianDigits(orders.length)}
+                      {toPersianDigits(activeOrders.length)}
                     </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] pt-1 border-t border-slate-100 tabular-nums">
+                      {pendingReceiptsCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('orders');
+                            setOrderStatusFilter('pending_receipt');
+                          }}
+                          className="text-amber-700 font-semibold hover:underline cursor-pointer"
+                        >
+                          {toPersianDigits(pendingReceiptsCount)} رسید منتظر تایید
+                        </button>
+                      ) : (
+                        <span className="text-slate-500">
+                          رسید منتظر تایید: ۰
+                        </span>
+                      )}
+                      {cancelledOrdersCount > 0 && (
+                        <span className="text-rose-600 font-medium">
+                          لغو شده: {toPersianDigits(cancelledOrdersCount)}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="p-5 rounded-xl bg-white border border-slate-200/90 space-y-2">
@@ -1247,6 +1389,34 @@ export function AdminPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() =>
+                        setOrderStatusFilter((prev) =>
+                          prev === 'pending_receipt' ? 'all' : 'pending_receipt'
+                        )
+                      }
+                      className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                        orderStatusFilter === 'pending_receipt'
+                          ? 'bg-amber-500 border-amber-500 text-white'
+                          : pendingReceiptsCount > 0
+                          ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>رسیدهای در انتظار تایید</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                          orderStatusFilter === 'pending_receipt'
+                            ? 'bg-white/25 text-white'
+                            : pendingReceiptsCount > 0
+                            ? 'bg-amber-200 text-amber-900'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {toPersianDigits(pendingReceiptsCount)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={orders.length === 0}
                       onClick={() => exportOrdersToCsv(orders)}
                       className="h-9 px-3 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
@@ -1258,13 +1428,19 @@ export function AdminPanel({
                       value={orderStatusFilter}
                       onChange={(e) =>
                         setOrderStatusFilter(
-                          e.target.value as OrderStatus | 'all'
+                          e.target.value as
+                            | OrderStatus
+                            | 'all'
+                            | 'pending_receipt'
                         )
                       }
                       aria-label="فیلتر وضعیت سفارش"
                       className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
                     >
                       <option value="all">همه وضعیت‌ها</option>
+                      <option value="pending_receipt">
+                        رسیدهای در انتظار تایید
+                      </option>
                       {ORDER_STATUS_OPTIONS.map((status) => (
                         <option key={status} value={status}>
                           {status}
@@ -1282,10 +1458,26 @@ export function AdminPanel({
                   <ul className="space-y-3">
                     {filteredOrders.map((order) => {
                       const isExpanded = expandedOrderId === order.id;
+                      const isCancelled = order.status === 'لغو شده';
+                      const paymentBadge = order.payment
+                        ? getAdminPaymentBadge(order.payment.status)
+                        : null;
+                      const isPendingReceipt =
+                        !isCancelled &&
+                        order.payment?.methodId === 'card_to_card' &&
+                        order.payment?.status ===
+                          'در انتظار تایید رسید کارت‌به‌کارت';
+
                       return (
                         <li
                           key={order.id}
-                          className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                          className={`rounded-xl border bg-white overflow-hidden ${
+                            isCancelled
+                              ? 'border-rose-200'
+                              : isPendingReceipt
+                              ? 'border-amber-300'
+                              : 'border-slate-200'
+                          }`}
                         >
                           <div className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                             <div className="space-y-1">
@@ -1307,26 +1499,51 @@ export function AdminPanel({
                                 >
                                   {toPersianDigits(order.customer.mobile)}
                                 </span>
+                                {paymentBadge && (
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${paymentBadge.className}`}
+                                  >
+                                    {paymentBadge.label}
+                                  </span>
+                                )}
                               </div>
                               <p className="text-xs text-slate-500">
                                 {formatOrderDateFa(order.createdAt)} ·{' '}
-                                <span className="font-semibold text-slate-900 tabular-nums">
+                                <span
+                                  className={`font-semibold tabular-nums ${
+                                    isCancelled
+                                      ? 'line-through text-slate-400'
+                                      : 'text-slate-900'
+                                  }`}
+                                >
                                   {formatPriceToman(order.totalAmount)}
                                 </span>
+                                {isCancelled && order.stockRestored && (
+                                  <span className="mr-2 text-[11px] text-rose-700 font-medium">
+                                    (موجودی بازگشت داده شد)
+                                  </span>
+                                )}
                               </p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2.5">
                               <select
                                 value={order.status}
-                                onChange={(e) =>
-                                  onUpdateOrderStatus(
-                                    order.id,
-                                    e.target.value as OrderStatus
-                                  )
-                                }
+                                onChange={(e) => {
+                                  const next = e.target.value as OrderStatus;
+                                  if (next === 'لغو شده' && !isCancelled) {
+                                    setCancellingOrder(order);
+                                    setCancelReason('');
+                                    return;
+                                  }
+                                  onUpdateOrderStatus(order.id, next);
+                                }}
                                 aria-label={`وضعیت سفارش ${order.trackingCode}`}
-                                className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50/60 text-xs sm:text-sm font-semibold text-blue-900 focus:border-blue-600 focus:outline-none cursor-pointer"
+                                className={`h-9 px-3 rounded-lg border text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer ${
+                                  isCancelled
+                                    ? 'border-rose-200 bg-rose-50/70 text-rose-800 focus:border-rose-500'
+                                    : 'border-blue-200 bg-blue-50/60 text-blue-900 focus:border-blue-600'
+                                }`}
                               >
                                 {ORDER_STATUS_OPTIONS.map((status) => (
                                   <option key={status} value={status}>
@@ -1402,23 +1619,36 @@ export function AdminPanel({
                                 </p>
                               )}
 
+                              {isCancelled && order.cancelReason && (
+                                <div className="rounded-lg bg-rose-50 border border-rose-200/80 px-3 py-2 text-xs text-rose-800">
+                                  <strong>دلیل لغو سفارش:</strong>{' '}
+                                  {order.cancelReason}
+                                </div>
+                              )}
+
                               {order.payment && (
-                                <div className="text-xs text-slate-600 space-y-1.5">
-                                  <p>
-                                    <span className="font-semibold text-slate-700">
-                                      درگاه / روش پرداخت:
-                                    </span>{' '}
-                                    {order.payment.methodTitle}
-                                    {order.payment.installmentCount > 1
-                                      ? ` (${toPersianDigits(
-                                          order.payment.installmentCount
-                                        )} قسط)`
-                                      : ''}{' '}
-                                    ·{' '}
-                                    <span className="text-blue-700 font-medium">
-                                      {order.payment.status}
-                                    </span>
-                                  </p>
+                                <div className="text-xs text-slate-600 space-y-2.5 rounded-xl bg-white border border-slate-200/80 p-3.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p>
+                                      <span className="font-semibold text-slate-700">
+                                        درگاه / روش پرداخت:
+                                      </span>{' '}
+                                      {order.payment.methodTitle}
+                                      {order.payment.installmentCount > 1
+                                        ? ` (${toPersianDigits(
+                                            order.payment.installmentCount
+                                          )} قسط)`
+                                        : ''}
+                                    </p>
+                                    {paymentBadge && (
+                                      <span
+                                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${paymentBadge.className}`}
+                                      >
+                                        {paymentBadge.label}
+                                      </span>
+                                    )}
+                                  </div>
+
                                   {order.payment.receiptRef && (
                                     <p>
                                       <span className="font-semibold text-slate-700">
@@ -1432,12 +1662,76 @@ export function AdminPanel({
                                       </span>
                                     </p>
                                   )}
+
+                                  {order.payment.reviewedAt &&
+                                    order.payment.status === 'پرداخت تایید شده' && (
+                                      <p className="text-emerald-700 font-medium">
+                                        تاییدشده در:{' '}
+                                        {formatOrderDateFa(
+                                          order.payment.reviewedAt
+                                        )}
+                                      </p>
+                                    )}
+
+                                  {order.payment.rejectionReason && (
+                                    <p className="text-rose-700 font-medium">
+                                      دلیل رد رسید:{' '}
+                                      {order.payment.rejectionReason}
+                                    </p>
+                                  )}
+
                                   {order.payment.receiptImageUrl && (
-                                    <img
-                                      src={order.payment.receiptImageUrl}
-                                      alt="تصویر فیش واریزی مشتری"
-                                      className="w-28 h-28 rounded-lg object-cover border border-slate-200"
-                                    />
+                                    <div className="space-y-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setReceiptLightboxUrl(
+                                            order.payment!.receiptImageUrl!
+                                          )
+                                        }
+                                        aria-label="بزرگ‌نمایی تصویر فیش واریزی"
+                                        className="inline-block rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 transition-colors cursor-zoom-in"
+                                      >
+                                        <img
+                                          src={order.payment.receiptImageUrl}
+                                          alt="تصویر فیش واریزی مشتری"
+                                          className="w-28 h-28 object-cover"
+                                        />
+                                      </button>
+                                      <p className="text-[11px] text-slate-400">
+                                        برای مشاهده بزرگ‌تر روی تصویر کلیک کنید.
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {isPendingReceipt && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onReviewOrderPayment(
+                                            order.id,
+                                            'approve'
+                                          )
+                                        }
+                                        className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>تایید پرداخت</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setRejectingOrder(order);
+                                          setRejectReason('');
+                                          setRejectError(null);
+                                        }}
+                                        className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                        <span>رد رسید</span>
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               )}
@@ -1765,6 +2059,203 @@ export function AdminPanel({
         footerSettings={footerSettings}
         onClose={() => setPrintingOrder(null)}
       />
+
+      {/* Receipt Image Lightbox Modal */}
+      {receiptLightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تصویر فیش واریزی"
+          onClick={() => setReceiptLightboxUrl(null)}
+          className="fixed inset-0 z-[80] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setReceiptLightboxUrl(null)}
+            aria-label="بستن تصویر"
+            className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={receiptLightboxUrl}
+            alt="تصویر بزرگ فیش واریزی مشتری"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] rounded-xl shadow-2xl object-contain bg-white"
+          />
+        </div>
+      )}
+
+      {/* Reject Receipt Modal */}
+      {rejectingOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="رد رسید کارت‌به‌کارت"
+          onClick={() => setRejectingOrder(null)}
+          className="fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = rejectReason.trim();
+              if (!clean) {
+                setRejectError('لطفاً دلیل رد رسید را بنویسید.');
+                return;
+              }
+              onReviewOrderPayment(rejectingOrder.id, 'reject', clean);
+              setRejectingOrder(null);
+              setRejectReason('');
+              setRejectError(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">رد رسید پرداخت</h3>
+                <p
+                  dir="ltr"
+                  className="text-xs text-slate-500 mt-0.5 tabular-nums text-right"
+                >
+                  {rejectingOrder.trackingCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectingOrder(null)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <label
+                htmlFor="reject-receipt-reason"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                دلیل رد رسید (برای مشتری نمایش داده می‌شود)
+              </label>
+              <textarea
+                id="reject-receipt-reason"
+                rows={3}
+                autoFocus
+                value={rejectReason}
+                onChange={(e) => {
+                  setRejectReason(e.target.value);
+                  if (rejectError) setRejectError(null);
+                }}
+                placeholder="مثلاً: مبلغ واریزی ناقص است یا تصویر فیش ناخواناست."
+                className="w-full p-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:border-rose-500 focus:bg-white focus:outline-none resize-none"
+              />
+              {rejectError && (
+                <p className="text-xs text-rose-600 font-medium">{rejectError}</p>
+              )}
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 h-10 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                ثبت رد رسید
+              </button>
+              <button
+                type="button"
+                onClick={() => setRejectingOrder(null)}
+                className="h-10 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                انصراف
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Cancel Order Confirmation Modal */}
+      {cancellingOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تایید لغو سفارش"
+          onClick={() => setCancellingOrder(null)}
+          className="fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onUpdateOrderStatus(
+                cancellingOrder.id,
+                'لغو شده',
+                cancelReason.trim() || undefined
+              );
+              setCancellingOrder(null);
+              setCancelReason('');
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  تایید لغو سفارش
+                </h3>
+                <p
+                  dir="ltr"
+                  className="text-xs text-slate-500 mt-0.5 tabular-nums text-right"
+                >
+                  {cancellingOrder.trackingCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancellingOrder(null)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5">
+              <p className="text-xs text-slate-600 leading-relaxed bg-rose-50 border border-rose-200/80 rounded-lg p-3">
+                با لغو این سفارش، تعداد اقلام آن به‌صورت خودکار به موجودی انبار (با در نظر گرفتن رنگ و مدل) بازگردانده می‌شود و مبلغ آن از آمار فروش و مجموع خرید کاربر حذف خواهد شد.
+              </p>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="cancel-order-reason"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  دلیل لغو (اختیاری — برای مشتری نمایش داده می‌شود)
+                </label>
+                <textarea
+                  id="cancel-order-reason"
+                  rows={3}
+                  autoFocus
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="مثلاً: درخواست مشتری یا عدم واریز وجه"
+                  className="w-full p-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:border-rose-500 focus:bg-white focus:outline-none resize-none"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 h-10 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                تایید لغو و بازگشت موجودی
+              </button>
+              <button
+                type="button"
+                onClick={() => setCancellingOrder(null)}
+                className="h-10 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                انصراف
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
