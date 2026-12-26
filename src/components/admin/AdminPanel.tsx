@@ -6,6 +6,7 @@ import {
   ChevronUp,
   ClipboardList,
   CreditCard,
+  ExternalLink,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -59,6 +60,7 @@ import {
   toEnglishDigits,
   toPersianDigits,
 } from '../../utils/format';
+import { getProductRouteId } from '../../utils/seo';
 import { ProductVisual } from '../ProductVisual';
 import { AdminCouponsManager } from './AdminCouponsManager';
 import { AdminFooterManager } from './AdminFooterManager';
@@ -1587,28 +1589,103 @@ export function AdminPanel({
                                   اقلام سفارش
                                 </p>
                                 <ul className="divide-y divide-slate-200/60">
-                                  {order.items.map((item) => (
-                                    <li
-                                      key={`${item.productId}-${item.colorName}-${item.selectedModel}`}
-                                      className="py-1.5 flex items-center justify-between gap-3"
-                                    >
-                                      <div>
-                                        <span className="font-medium text-slate-900">
-                                          {item.productName}
-                                        </span>{' '}
-                                        <span className="text-slate-500">
-                                          × {toPersianDigits(item.quantity)} (
-                                          {item.colorName} · {item.selectedModel}
-                                          )
+                                  {order.items.map((item) => {
+                                    const matchedProduct = products.find(
+                                      (p) => p.id === item.productId
+                                    );
+                                    const productHref = matchedProduct
+                                      ? `/product/${encodeURIComponent(
+                                          getProductRouteId(matchedProduct)
+                                        )}`
+                                      : null;
+                                    return (
+                                      <li
+                                        key={`${item.productId}-${item.colorName}-${item.selectedModel}`}
+                                        className="py-2.5 flex items-center justify-between gap-3"
+                                      >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                          {productHref && matchedProduct ? (
+                                            <a
+                                              href={productHref}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title={`مشاهده محصول ${item.productName}`}
+                                              className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200/90 bg-white shrink-0 block hover:border-blue-400 transition-colors"
+                                            >
+                                              <ProductVisual
+                                                product={matchedProduct}
+                                                selectedColorHex={item.colorHex}
+                                                className="w-full h-full object-cover"
+                                              />
+                                            </a>
+                                          ) : (
+                                            <div className="w-14 h-14 rounded-lg border border-slate-200/80 bg-slate-100 text-slate-400 shrink-0 flex items-center justify-center">
+                                              <Package className="w-5 h-5" />
+                                            </div>
+                                          )}
+
+                                          <div className="min-w-0 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              {productHref ? (
+                                                <a
+                                                  href={productHref}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="font-semibold text-slate-900 hover:text-blue-600 transition-colors inline-flex items-center gap-1"
+                                                >
+                                                  <span>{item.productName}</span>
+                                                </a>
+                                              ) : (
+                                                <span className="font-semibold text-slate-900">
+                                                  {item.productName}
+                                                </span>
+                                              )}
+                                              {productHref ? (
+                                                <a
+                                                  href={productHref}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-medium whitespace-nowrap transition-colors"
+                                                >
+                                                  <ExternalLink className="w-3 h-3" />
+                                                  <span>مشاهده محصول</span>
+                                                </a>
+                                              ) : (
+                                                <span className="text-[11px] text-slate-400 font-medium">
+                                                  (حذف‌شده از فروشگاه)
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                                              <span className="font-medium text-slate-700 tabular-nums">
+                                                × {toPersianDigits(item.quantity)}
+                                              </span>
+                                              <span aria-hidden="true">·</span>
+                                              <span className="inline-flex items-center gap-1">
+                                                <span
+                                                  className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
+                                                  style={{
+                                                    backgroundColor:
+                                                      item.colorHex || '#94A3B8',
+                                                  }}
+                                                />
+                                                <span>{item.colorName}</span>
+                                              </span>
+                                              <span aria-hidden="true">·</span>
+                                              <span>{item.selectedModel}</span>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        <span className="tabular-nums font-semibold text-slate-800 whitespace-nowrap shrink-0">
+                                          {formatPriceToman(
+                                            item.unitPrice * item.quantity
+                                          )}
                                         </span>
-                                      </div>
-                                      <span className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
-                                        {formatPriceToman(
-                                          item.unitPrice * item.quantity
-                                        )}
-                                      </span>
-                                    </li>
-                                  ))}
+                                      </li>
+                                    );
+                                  })}
                                 </ul>
                               </div>
 
