@@ -16,6 +16,7 @@ import type {
   CategoryDefinition,
   CategoryId,
   Product,
+  ProductBrand,
   ProductColor,
 } from '../../types/store';
 import {
@@ -25,7 +26,13 @@ import {
   toPersianDigits,
 } from '../../utils/format';
 import { compressImageToBase64 } from '../../utils/imageCompress';
-import { getVariantStockKey } from '../../utils/productHelpers';
+import {
+  ALL_PRODUCT_BRANDS,
+  detectBrandFromModel,
+  detectBrandsFromProductData,
+  getVariantStockKey,
+  PRODUCT_BRAND_LABELS,
+} from '../../utils/productHelpers';
 import { normalizeSlug } from '../../utils/seo';
 import { ProductVisual } from '../ProductVisual';
 
@@ -52,6 +59,18 @@ export function AdminProductForm({
   const [category, setCategory] = useState<Exclude<CategoryId, 'all'>>(
     initialProduct?.category ?? 'case'
   );
+  const [brands, setBrands] = useState<ProductBrand[]>(() => {
+    if (initialProduct?.brands && initialProduct.brands.length > 0) {
+      return initialProduct.brands;
+    }
+    if (initialProduct) {
+      return detectBrandsFromProductData({
+        compatibleModels: initialProduct.compatibleModels,
+        modelsByBrand: initialProduct.modelsByBrand,
+      });
+    }
+    return [];
+  });
   const [priceInput, setPriceInput] = useState(
     initialProduct ? formatNumberFa(initialProduct.price) : ''
   );
@@ -270,10 +289,30 @@ export function AdminProductForm({
     setColors((prev) => prev.filter((c) => c.name !== colorName));
   };
 
+  const autoCheckBrandForModel = (model: string) => {
+    const detected = detectBrandFromModel(model);
+    if (!detected) return;
+    setBrands((prev) => {
+      if (prev.includes(detected)) return prev;
+      const next = detected !== 'General' ? prev.filter((b) => b !== 'General') : prev;
+      return [...next, detected];
+    });
+  };
+
+  const handleToggleBrand = (brand: ProductBrand) => {
+    setBrands((prev) =>
+      prev.includes(brand) ? prev.filter((b) => b !== brand) : [...prev, brand]
+    );
+  };
+
   const handleTogglePresetModel = (model: string) => {
+    const adding = !compatibleModels.includes(model);
     setCompatibleModels((prev) =>
       prev.includes(model) ? prev.filter((m) => m !== model) : [...prev, model]
     );
+    if (adding) {
+      autoCheckBrandForModel(model);
+    }
     setErrors((prev) => {
       const next = { ...prev };
       delete next.models;
@@ -287,6 +326,7 @@ export function AdminProductForm({
     if (!compatibleModels.includes(clean)) {
       setCompatibleModels((prev) => [...prev, clean]);
     }
+    autoCheckBrandForModel(clean);
     setCustomModelInput('');
     setErrors((prev) => {
       const next = { ...prev };
@@ -361,11 +401,26 @@ export function AdminProductForm({
       }
     }
 
+    const effectiveBrands =
+      brands.length > 0
+        ? brands
+        : detectBrandsFromProductData({
+            compatibleModels,
+            modelsByBrand: initialProduct?.modelsByBrand,
+          });
+
     const productPayload: Product = {
       id: initialProduct?.id || `prod-${Date.now()}`,
       name: cleanName,
       category,
-      categoryLabel: categoryDef?.label || 'لوازم جانبی',
+      categoryLabel:
+        categoryDef?.label ||
+        (initialProduct?.category === category
+          ? initialProduct.categoryLabel
+          : category === 'accessory'
+          ? 'آویز و اکسسوری'
+          : 'لوازم جانبی'),
+      brands: effectiveBrands,
       price: parsedPrice!,
       originalPrice:
         parsedOriginalPrice !== null && parsedOriginalPrice > parsedPrice!
@@ -499,7 +554,61 @@ export function AdminProductForm({
                     {cat.label}
                   </option>
                 ))}
+                {!selectableCategories.some((c) => c.id === category) && (
+                  <option value={category}>
+                    {initialProduct?.category === category
+                      ? initialProduct.categoryLabel
+                      : 'آویز و اکسسوری'}
+                  </option>
+                )}
               </select>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-semibold text-slate-700">
+                  برند / زیرمجموعه (چندانتخابی)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  با افزودن مدل گوشی، برند به‌صورت خودکار انتخاب می‌شود
+                </span>
+              </div>
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="برند و زیرمجموعه محصول"
+              >
+                {ALL_PRODUCT_BRANDS.map((brand) => {
+                  const active = brands.includes(brand);
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleToggleBrand(brand)}
+                      className={`h-9 px-3.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[10px] leading-none ${
+                          active
+                            ? 'border-white bg-white text-blue-600'
+                            : 'border-slate-300 bg-white text-transparent'
+                        }`}
+                      >
+                        ✓
+                      </span>
+                      <span>
+                        {PRODUCT_BRAND_LABELS[brand]}
+                        {brand !== 'General' ? ` (${brand})` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-1.5">

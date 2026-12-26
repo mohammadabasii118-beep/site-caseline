@@ -1,4 +1,4 @@
-import type { Product } from '../types/store';
+import type { PhoneBrandFilter, Product, ProductBrand } from '../types/store';
 
 export function getVariantStockKey(
   colorName: string,
@@ -73,6 +73,7 @@ const COMPLEMENTARY_CATEGORY_MAP: Record<
   earbuds: ['charger', 'case', 'storage'],
   storage: ['charger', 'earbuds', 'case'],
   charger: ['case', 'glass', 'storage'],
+  accessory: ['case', 'glass', 'charger'],
 };
 
 /**
@@ -109,16 +110,192 @@ export function getBundleSuggestions(
   return picked;
 }
 
+export const ALL_PRODUCT_BRANDS: ProductBrand[] = [
+  'iPhone',
+  'Samsung',
+  'Xiaomi',
+  'General',
+];
+
+export const PRODUCT_BRAND_LABELS: Record<ProductBrand, string> = {
+  iPhone: 'آیفون',
+  Samsung: 'سامسونگ',
+  Xiaomi: 'شیائومی',
+  General: 'عمومی / سایر',
+};
+
+export const CASE_SUBCATEGORY_ITEMS: Array<{
+  label: string;
+  brand: ProductBrand | null;
+}> = [
+  { label: 'همه قاب‌ها', brand: null },
+  { label: 'قاب آیفون', brand: 'iPhone' },
+  { label: 'قاب سامسونگ', brand: 'Samsung' },
+  { label: 'قاب شیائومی', brand: 'Xiaomi' },
+];
+
+export function detectBrandFromModel(model?: string): ProductBrand | null {
+  if (!model) return null;
+  const text = model.trim();
+  if (!text) return null;
+
+  if (/آیفون|ایفون|ايفون|iphone/i.test(text)) {
+    return 'iPhone';
+  }
+  if (
+    /سامسونگ|samsung|galaxy|گالکسی|گِلکسی|\bs\s*2[0-9]\b|\ba\s*[0-7]\d\b|\bm\s*[1-5]\d\b|\bz\s*(?:flip|fold)\b|\bgalaxy\s*note\s*(?:10|20)\b/i.test(
+      text
+    )
+  ) {
+    return 'Samsung';
+  }
+  if (
+    /شیائومی|شیایومی|xiaomi|redmi|poco|ردمی|پوکو|\bmi\s*\d{1,2}\b|\bnote\s*1[0-4]\b/i.test(
+      text
+    )
+  ) {
+    return 'Xiaomi';
+  }
+  return null;
+}
+
 export function isIphoneModelName(model?: string): boolean {
-  if (!model) return false;
-  return /آیفون|ایفون|ايفون|iphone/i.test(model);
+  return detectBrandFromModel(model) === 'iPhone';
 }
 
 export function isAndroidModelName(model?: string): boolean {
   if (!model) return false;
-  return /سامسونگ|samsung|شیائومی|شیایومی|xiaomi|redmi|poco|ردمی|پوکو|اندروید|android/i.test(
-    model
-  );
+  const detected = detectBrandFromModel(model);
+  if (detected === 'Samsung' || detected === 'Xiaomi') return true;
+  return /اندروید|android/i.test(model);
+}
+
+export function detectBrandsFromProductData(input: {
+  compatibleModels?: string[];
+  modelsByBrand?: Product['modelsByBrand'];
+  text?: string;
+}): ProductBrand[] {
+  const found = new Set<ProductBrand>();
+
+  if ((input.modelsByBrand?.iPhone?.length ?? 0) > 0) found.add('iPhone');
+  if ((input.modelsByBrand?.Samsung?.length ?? 0) > 0) found.add('Samsung');
+  if ((input.modelsByBrand?.Xiaomi?.length ?? 0) > 0) found.add('Xiaomi');
+
+  if (Array.isArray(input.compatibleModels)) {
+    for (const model of input.compatibleModels) {
+      const detected = detectBrandFromModel(model);
+      if (detected && detected !== 'General') {
+        found.add(detected);
+      }
+    }
+  }
+
+  if (input.text) {
+    const t = input.text;
+    if (/آیفون|ایفون|ايفون|iphone/i.test(t)) {
+      found.add('iPhone');
+    }
+    if (
+      /سامسونگ|samsung|galaxy|گالکسی|\bs\s*2[0-9]\b|\ba\s*[0-7]\d\b|\bz\s*(?:flip|fold)\b/i.test(
+        t
+      )
+    ) {
+      found.add('Samsung');
+    }
+    if (
+      /شیائومی|شیایومی|xiaomi|redmi|poco|ردمی|پوکو|\bnote\s*1[0-4]\b/i.test(t)
+    ) {
+      found.add('Xiaomi');
+    }
+  }
+
+  const ordered: ProductBrand[] = [];
+  if (found.has('iPhone')) ordered.push('iPhone');
+  if (found.has('Samsung')) ordered.push('Samsung');
+  if (found.has('Xiaomi')) ordered.push('Xiaomi');
+
+  return ordered.length > 0 ? ordered : ['General'];
+}
+
+export function normalizeBrandFilter(
+  raw?: string | null
+): ProductBrand | null {
+  if (!raw) return null;
+  const clean = raw.trim().toLowerCase();
+  if (!clean || clean === 'all' || clean === 'همه' || clean === 'همه قاب‌ها') {
+    return null;
+  }
+  if (clean.includes('iphone') || clean.includes('آیفون') || clean.includes('ایفون')) {
+    return 'iPhone';
+  }
+  if (clean.includes('samsung') || clean.includes('سامسونگ')) {
+    return 'Samsung';
+  }
+  if (clean.includes('xiaomi') || clean.includes('شیائومی') || clean.includes('شیایومی')) {
+    return 'Xiaomi';
+  }
+  if (clean.includes('general') || clean.includes('عمومی') || clean.includes('سایر')) {
+    return 'General';
+  }
+  return null;
+}
+
+export function productBrandToPhoneFilter(brand: ProductBrand): PhoneBrandFilter {
+  switch (brand) {
+    case 'iPhone':
+      return 'آیفون';
+    case 'Samsung':
+      return 'سامسونگ';
+    case 'Xiaomi':
+      return 'شیائومی';
+    case 'General':
+      return 'عمومی';
+  }
+}
+
+export function productMatchesBrand(
+  product: Product,
+  brand?: PhoneBrandFilter | ProductBrand | string | null
+): boolean {
+  const target = normalizeBrandFilter(brand);
+  if (!target) return true;
+
+  if (Array.isArray(product.brands) && product.brands.includes(target)) {
+    return true;
+  }
+
+  if (target === 'iPhone' && (product.modelsByBrand?.iPhone?.length ?? 0) > 0) {
+    return true;
+  }
+  if (target === 'Samsung' && (product.modelsByBrand?.Samsung?.length ?? 0) > 0) {
+    return true;
+  }
+  if (target === 'Xiaomi' && (product.modelsByBrand?.Xiaomi?.length ?? 0) > 0) {
+    return true;
+  }
+
+  if (
+    product.compatibleModels.some(
+      (model) =>
+        detectBrandFromModel(model) === target ||
+        (target === 'iPhone' && model.includes('آیفون')) ||
+        (target === 'Samsung' && model.includes('سامسونگ')) ||
+        (target === 'Xiaomi' && model.includes('شیائومی')) ||
+        (target === 'General' && model.includes('عمومی'))
+    )
+  ) {
+    return true;
+  }
+
+  if (target === 'General') {
+    const inferred = detectBrandsFromProductData({
+      compatibleModels: product.compatibleModels,
+      modelsByBrand: product.modelsByBrand,
+    });
+    return inferred.includes('General');
+  }
+
+  return false;
 }
 
 export function hasDualPricing(product: Product): boolean {
@@ -161,10 +338,38 @@ export function getModelUnitPrice(
   return product.price;
 }
 
-export function getDisplayCardPrice(product: Product): {
+export function getDisplayCardPrice(
+  product: Product,
+  preferredBrand?: ProductBrand | null
+): {
   amount: number;
   isRange: boolean;
+  priceLabel?: string;
 } {
+  if (
+    preferredBrand === 'iPhone' &&
+    typeof product.iphonePrice === 'number' &&
+    product.iphonePrice > 0
+  ) {
+    return {
+      amount: product.iphonePrice,
+      isRange: false,
+      priceLabel: hasDualPricing(product) ? 'قیمت آیفون' : undefined,
+    };
+  }
+
+  if (
+    (preferredBrand === 'Samsung' || preferredBrand === 'Xiaomi') &&
+    typeof product.androidPrice === 'number' &&
+    product.androidPrice > 0
+  ) {
+    return {
+      amount: product.androidPrice,
+      isRange: false,
+      priceLabel: hasDualPricing(product) ? 'قیمت اندرویدی' : undefined,
+    };
+  }
+
   if (hasDualPricing(product)) {
     return {
       amount: Math.min(product.iphonePrice!, product.androidPrice!),

@@ -21,6 +21,7 @@ import type {
   CategoryId,
   PaymentMethodId,
   Product,
+  ProductBrand,
   ProductColor,
   ProductReview,
   StockAlert,
@@ -42,6 +43,7 @@ import {
   getProductGallery,
   hasDualPricing,
   isNumericModelList,
+  normalizeBrandFilter,
 } from '../utils/productHelpers';
 import { ProductCard } from './ProductCard';
 import { ProductVisual } from './ProductVisual';
@@ -50,6 +52,7 @@ interface ProductPageProps {
   product: Product | null;
   allProducts: Product[];
   initialColor: ProductColor | null;
+  preferredBrand?: ProductBrand | null;
   enabledPaymentIds: PaymentMethodId[];
   isWishlisted: boolean;
   wishlistIds: string[];
@@ -76,6 +79,7 @@ export function ProductPage({
   product,
   allProducts,
   initialColor,
+  preferredBrand = null,
   enabledPaymentIds,
   isWishlisted,
   wishlistIds,
@@ -135,10 +139,22 @@ export function ProductPage({
             ?.length ?? 0) > 0
       ) as Array<'iPhone' | 'Samsung' | 'Xiaomi'>;
       if (brandKeys.length > 0) {
-        const firstBrand = brandKeys[0];
-        setActiveBrandTab(firstBrand);
+        const urlBrand =
+          typeof window !== 'undefined'
+            ? normalizeBrandFilter(
+                new URLSearchParams(window.location.search).get('brand')
+              )
+            : null;
+        const targetBrand = preferredBrand ?? urlBrand;
+        const initialBrand =
+          targetBrand &&
+          targetBrand !== 'General' &&
+          brandKeys.includes(targetBrand)
+            ? targetBrand
+            : brandKeys[0];
+        setActiveBrandTab(initialBrand);
         setSelectedModel(
-          product.modelsByBrand?.[firstBrand]?.[0] ||
+          product.modelsByBrand?.[initialBrand]?.[0] ||
             product.compatibleModels[0] ||
             'عمومی'
         );
@@ -160,7 +176,7 @@ export function ProductPage({
       setReviewError(null);
       setReviewSubmitted(false);
     }
-  }, [product?.id]);
+  }, [product?.id, preferredBrand]);
 
   useEffect(() => {
     if (currentUser?.mobile) {

@@ -769,7 +769,8 @@ export function sanitizeProductInput(raw: unknown): Product | null {
     p.category === 'glass' ||
     p.category === 'earbuds' ||
     p.category === 'storage' ||
-    p.category === 'charger'
+    p.category === 'charger' ||
+    p.category === 'accessory'
       ? p.category
       : 'case';
 
@@ -866,6 +867,18 @@ export function sanitizeProductInput(raw: unknown): Product | null {
       ? Math.floor(p.numericModelCount)
       : undefined;
 
+  const allowedBrands = new Set(['iPhone', 'Samsung', 'Xiaomi', 'General']);
+  const sanitizedBrands = Array.isArray(p.brands)
+    ? Array.from(
+        new Set(
+          p.brands.filter(
+            (b): b is 'iPhone' | 'Samsung' | 'Xiaomi' | 'General' =>
+              typeof b === 'string' && allowedBrands.has(b)
+          )
+        )
+      )
+    : undefined;
+
   return {
     id:
       typeof p.id === 'string' && p.id.trim().length > 0
@@ -877,6 +890,10 @@ export function sanitizeProductInput(raw: unknown): Product | null {
       typeof p.categoryLabel === 'string' && p.categoryLabel.trim()
         ? p.categoryLabel.trim().slice(0, 60)
         : 'لوازم جانبی',
+    brands:
+      sanitizedBrands && sanitizedBrands.length > 0
+        ? sanitizedBrands
+        : undefined,
     price,
     originalPrice,
     iphonePrice,

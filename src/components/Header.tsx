@@ -11,10 +11,17 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import type { CategoryDefinition, CategoryId } from '../types/store';
+import type {
+  CategoryDefinition,
+  CategoryId,
+  ProductBrand,
+} from '../types/store';
 import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
-import { getActivePartnerDiscount } from '../utils/productHelpers';
+import {
+  CASE_SUBCATEGORY_ITEMS,
+  getActivePartnerDiscount,
+} from '../utils/productHelpers';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
@@ -26,8 +33,10 @@ interface HeaderProps {
   categories: CategoryDefinition[];
   activeCategory: CategoryId;
   activeSubcategory: string | null;
+  activeBrand?: ProductBrand | null;
   onSelectCategory: (id: CategoryId) => void;
   onSelectSubcategory: (categoryId: CategoryId, subcategory: string) => void;
+  onSelectCaseBrand?: (brand: ProductBrand | null) => void;
   onOpenCart: () => void;
   onOpenOrders: () => void;
   onOpenAccount: () => void;
@@ -45,8 +54,10 @@ export function Header({
   categories,
   activeCategory,
   activeSubcategory,
+  activeBrand = null,
   onSelectCategory,
   onSelectSubcategory,
+  onSelectCaseBrand,
   onOpenCart,
   onOpenOrders,
   onOpenAccount,
@@ -445,13 +456,16 @@ export function Header({
                 </p>
                 <div className="space-y-1">
                   {categories.map((category) => {
-                    const subcategories = category.subcategories ?? [];
-                    const hasSubs = subcategories.length > 0;
+                    const isCase = category.id === 'case';
+                    const rawSubcategories = category.subcategories ?? [];
+                    const hasSubs = isCase || rawSubcategories.length > 0;
                     const isExpanded = expandedCategoryIds.includes(
                       category.id
                     );
                     const isActive =
-                      category.id === activeCategory && !activeSubcategory;
+                      category.id === activeCategory &&
+                      !activeSubcategory &&
+                      !activeBrand;
 
                     return (
                       <div key={category.id} className="space-y-0.5">
@@ -493,30 +507,81 @@ export function Header({
 
                         {hasSubs && isExpanded && (
                           <div className="mr-4 pr-3 border-r border-slate-200 space-y-0.5 py-1">
-                            {subcategories.map((sub) => {
-                              const isSubActive =
-                                category.id === activeCategory &&
-                                activeSubcategory === sub;
-                              return (
-                                <button
-                                  key={sub}
-                                  type="button"
-                                  onClick={() =>
-                                    handleSelectMenuSubcategory(
-                                      category.id,
-                                      sub
-                                    )
-                                  }
-                                  className={`w-full h-9 px-3 rounded-lg text-xs sm:text-sm font-medium text-right flex items-center transition-colors cursor-pointer ${
-                                    isSubActive
-                                      ? 'bg-blue-50 text-blue-700'
-                                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                                  }`}
-                                >
-                                  <span>{sub}</span>
-                                </button>
-                              );
-                            })}
+                            {isCase &&
+                              CASE_SUBCATEGORY_ITEMS.map((item) => {
+                                const isSubActive =
+                                  activeCategory === 'case' &&
+                                  (item.brand === null
+                                    ? !activeBrand && !activeSubcategory
+                                    : activeBrand === item.brand);
+                                return (
+                                  <button
+                                    key={item.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setIsMenuOpen(false);
+                                      if (onSelectCaseBrand) {
+                                        onSelectCaseBrand(item.brand);
+                                      } else if (item.brand === null) {
+                                        onSelectCategory('case');
+                                      } else {
+                                        onSelectSubcategory('case', item.brand);
+                                      }
+                                      scrollToProducts();
+                                    }}
+                                    className={`w-full h-9 px-3 rounded-lg text-xs sm:text-sm font-medium text-right flex items-center justify-between transition-colors cursor-pointer ${
+                                      isSubActive
+                                        ? 'bg-blue-50 text-blue-700'
+                                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <span>{item.label}</span>
+                                    {item.brand && (
+                                      <span className="text-[11px] text-slate-400 font-normal">
+                                        {item.brand}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+
+                            {rawSubcategories
+                              .filter(
+                                (sub) =>
+                                  !isCase ||
+                                  ![
+                                    'آیفون',
+                                    'سامسونگ',
+                                    'شیائومی',
+                                    'iPhone',
+                                    'Samsung',
+                                    'Xiaomi',
+                                  ].includes(sub)
+                              )
+                              .map((sub) => {
+                                const isSubActive =
+                                  category.id === activeCategory &&
+                                  activeSubcategory === sub;
+                                return (
+                                  <button
+                                    key={sub}
+                                    type="button"
+                                    onClick={() =>
+                                      handleSelectMenuSubcategory(
+                                        category.id,
+                                        sub
+                                      )
+                                    }
+                                    className={`w-full h-9 px-3 rounded-lg text-xs sm:text-sm font-medium text-right flex items-center transition-colors cursor-pointer ${
+                                      isSubActive
+                                        ? 'bg-blue-50 text-blue-700'
+                                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <span>{sub}</span>
+                                  </button>
+                                );
+                              })}
                           </div>
                         )}
                       </div>

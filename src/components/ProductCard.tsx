@@ -1,5 +1,5 @@
 import { Heart } from 'lucide-react';
-import type { Product, ProductColor } from '../types/store';
+import type { Product, ProductBrand, ProductColor } from '../types/store';
 import {
   formatPriceToman,
   getStockLabel,
@@ -15,6 +15,7 @@ import { ProductVisual } from './ProductVisual';
 interface ProductCardProps {
   product: Product;
   selectedColor: ProductColor;
+  preferredBrand?: ProductBrand | null;
   partnerDiscountPercent?: number;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
@@ -25,6 +26,7 @@ interface ProductCardProps {
 export function ProductCard({
   product,
   selectedColor,
+  preferredBrand = null,
   partnerDiscountPercent = 0,
   isWishlisted = false,
   onToggleWishlist,
@@ -33,7 +35,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const stockInfo = getStockLabel(product.stock);
   const discountPct = getProductDiscountPercent(product);
-  const cardPrice = getDisplayCardPrice(product);
+  const cardPrice = getDisplayCardPrice(product, preferredBrand);
   const hasPartnerPrice = partnerDiscountPercent > 0;
   const partnerAmount = hasPartnerPrice
     ? applyPartnerDiscount(cardPrice.amount, partnerDiscountPercent)
@@ -164,6 +166,11 @@ export function ProductCard({
           </div>
 
           <div className="text-left leading-tight">
+            {cardPrice.priceLabel && (
+              <p className="text-[10px] font-medium text-blue-600 mb-0.5 whitespace-nowrap">
+                {cardPrice.priceLabel}
+              </p>
+            )}
             {hasPartnerPrice ? (
               <>
                 <div className="flex items-center justify-end gap-1.5">
@@ -188,7 +195,7 @@ export function ProductCard({
               </>
             ) : (
               <>
-                {discountPct !== null && product.originalPrice && (
+                {discountPct !== null && product.originalPrice && !cardPrice.priceLabel && (
                   <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
                     {formatPriceToman(product.originalPrice)}
                   </p>

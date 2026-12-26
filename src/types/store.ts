@@ -4,7 +4,8 @@ export type CategoryId =
   | 'glass'
   | 'earbuds'
   | 'storage'
-  | 'charger';
+  | 'charger'
+  | 'accessory';
 
 export interface CategoryDefinition {
   id: CategoryId;
@@ -33,11 +34,14 @@ export interface ProductSpec {
   value: string;
 }
 
+export type ProductBrand = 'iPhone' | 'Samsung' | 'Xiaomi' | 'General';
+
 export interface Product {
   id: string;
   name: string;
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
+  brands?: ProductBrand[];
   price: number;
   originalPrice?: number;
   iphonePrice?: number;

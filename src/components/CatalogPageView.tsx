@@ -12,6 +12,7 @@ import type {
   CategoryDefinition,
   CategoryId,
   Product,
+  ProductBrand,
   ProductColor,
   SortOption,
 } from '../types/store';
@@ -19,9 +20,11 @@ import type { PublicUserAccount } from '../utils/api';
 import { formatPriceToman } from '../utils/format';
 import {
   applyPartnerDiscount,
+  CASE_SUBCATEGORY_ITEMS,
   getActivePartnerDiscount,
   getDisplayCardPrice,
   getEffectiveStock,
+  PRODUCT_BRAND_LABELS,
 } from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
@@ -29,7 +32,9 @@ interface CatalogPageViewProps {
   products: Product[];
   categories: CategoryDefinition[];
   activeCategory: CategoryId;
+  activeBrand?: ProductBrand | null;
   onSelectCategory: (id: CategoryId) => void;
+  onSelectBrand?: (brand: ProductBrand | null) => void;
   sortBy: SortOption;
   onSortChange: (sort: SortOption) => void;
   minPriceInput: string;
@@ -62,7 +67,9 @@ export function CatalogPageView({
   products,
   categories,
   activeCategory,
+  activeBrand = null,
   onSelectCategory,
+  onSelectBrand,
   sortBy,
   onSortChange,
   minPriceInput,
@@ -136,13 +143,104 @@ export function CatalogPageView({
     }
   };
 
+  const brandLabelFa = activeBrand ? PRODUCT_BRAND_LABELS[activeBrand] : null;
+  const pageTitle =
+    activeCategory === 'case'
+      ? activeBrand && activeBrand !== 'General'
+        ? `قاب ${brandLabelFa}`
+        : 'همه قاب‌ها'
+      : activeCategory !== 'all'
+      ? activeBrand && activeBrand !== 'General'
+        ? `${activeCategoryLabel} ${brandLabelFa}`
+        : activeCategoryLabel
+      : searchQuery.trim()
+      ? `نتایج جستجو برای «${searchQuery.trim()}»`
+      : 'همه محصولات';
+
   return (
     <section
       id="products-section"
       className="bg-white min-h-[70vh] pt-5 pb-16 sm:pt-7 sm:pb-20"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7">
-        {/* Compact Inline Dropdown Filter Bar (matches reference screenshot) */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* Breadcrumb & SEO Heading */}
+        <div className="space-y-2 pb-2 border-b border-slate-100">
+          <nav
+            aria-label="مسیر ناوبری"
+            className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
+          >
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="hover:text-blue-600 transition-colors cursor-pointer"
+            >
+              خانه
+            </button>
+            {activeCategory !== 'all' && (
+              <>
+                <span aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory(activeCategory);
+                    if (onSelectBrand) onSelectBrand(null);
+                  }}
+                  className="hover:text-blue-600 transition-colors cursor-pointer"
+                >
+                  {activeCategoryLabel}
+                </button>
+              </>
+            )}
+            {activeBrand && activeBrand !== 'General' && (
+              <>
+                <span aria-hidden="true">/</span>
+                <span className="text-slate-800 font-semibold">
+                  {activeCategory === 'case'
+                    ? `قاب ${brandLabelFa}`
+                    : brandLabelFa}
+                </span>
+              </>
+            )}
+          </nav>
+
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+              {pageTitle}
+            </h1>
+
+            {activeCategory === 'case' && onSelectBrand && (
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="زیرمجموعه برند قاب گوشی"
+              >
+                {CASE_SUBCATEGORY_ITEMS.map((item) => {
+                  const subActive =
+                    item.brand === null
+                      ? !activeBrand
+                      : activeBrand === item.brand;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      aria-pressed={subActive}
+                      onClick={() => onSelectBrand(item.brand)}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                        subActive
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-700'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Inline Dropdown Filter Bar */}
         <div
           ref={barRef}
           className="flex flex-wrap items-center justify-between gap-3"
@@ -431,7 +529,7 @@ export function CatalogPageView({
                         {product.name}
                       </h2>
                       {(() => {
-                        const p = getDisplayCardPrice(product);
+                        const p = getDisplayCardPrice(product, activeBrand);
                         if (partnerPct > 0) {
                           const partnerAmt = applyPartnerDiscount(
                             p.amount,
@@ -439,6 +537,11 @@ export function CatalogPageView({
                           );
                           return (
                             <div className="text-left leading-tight space-y-0.5">
+                              {p.priceLabel && (
+                                <p className="text-[10px] font-medium text-blue-600">
+                                  {p.priceLabel}
+                                </p>
+                              )}
                               <div className="flex items-center justify-end gap-1.5">
                                 <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
                                   همکاری
@@ -458,11 +561,18 @@ export function CatalogPageView({
                           );
                         }
                         return (
-                          <p className="text-sm font-bold text-slate-900 tabular-nums text-left">
-                            {p.isRange
-                              ? `از ${formatPriceToman(p.amount)}`
-                              : formatPriceToman(p.amount)}
-                          </p>
+                          <div className="text-left leading-tight space-y-0.5">
+                            {p.priceLabel && (
+                              <p className="text-[10px] font-medium text-blue-600">
+                                {p.priceLabel}
+                              </p>
+                            )}
+                            <p className="text-sm font-bold text-slate-900 tabular-nums">
+                              {p.isRange
+                                ? `از ${formatPriceToman(p.amount)}`
+                                : formatPriceToman(p.amount)}
+                            </p>
+                          </div>
                         );
                       })()}
                     </div>

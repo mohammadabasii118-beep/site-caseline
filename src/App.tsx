@@ -62,6 +62,7 @@ import type {
   PaymentMethodId,
   PhoneBrandFilter,
   Product,
+  ProductBrand,
   ProductColor,
   ProductReview,
   ReviewStatus,
@@ -78,10 +79,18 @@ import {
   type PublicUserAccount,
 } from './utils/api';
 import { parsePriceInput } from './utils/format';
-import { getEffectiveStock } from './utils/productHelpers';
 import {
+  getEffectiveStock,
+  normalizeBrandFilter,
+  PRODUCT_BRAND_LABELS,
+  productBrandToPhoneFilter,
+  productMatchesBrand,
+} from './utils/productHelpers';
+import {
+  buildCatalogSearch,
   getRoutePath,
   getSafeAuthRedirect,
+  parseCatalogSearchParams,
   parseRoute,
   type AppRoute,
 } from './utils/router';
@@ -146,8 +155,7 @@ function isValidOrderRefsArray(value: unknown): value is SavedOrderRef[] {
 }
 
 function matchesPhoneBrand(product: Product, brand: PhoneBrandFilter): boolean {
-  if (brand === 'all') return true;
-  return product.compatibleModels.some((model) => model.includes(brand));
+  return productMatchesBrand(product, brand);
 }
 
 export default function App() {
@@ -328,18 +336,71 @@ export default function App() {
     };
   }, []);
 
-  // Storefront Filter States
-  const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
+  // Storefront Filter States (initialized from URL query params when present)
+  const [activeCategory, setActiveCategory] = useState<CategoryId>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const { categoryParam } = parseCatalogSearchParams(window.location.search);
+    if (!categoryParam) return 'all';
+    const match = STORE_CATEGORIES.find(
+      (c) => c.id === categoryParam || c.label === categoryParam
+    );
+    return match ? match.id : 'all';
+  });
   const [customSubcategory, setCustomSubcategory] = useState<string | null>(
     null
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeBrand, setActiveBrand] = useState<PhoneBrandFilter>('all');
+  const [activeBrand, setActiveBrand] = useState<PhoneBrandFilter>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const { brandParam } = parseCatalogSearchParams(window.location.search);
+    const normalized = normalizeBrandFilter(brandParam);
+    return normalized ? productBrandToPhoneFilter(normalized) : 'all';
+  });
   const [minPriceInput, setMinPriceInput] = useState<string>('');
   const [maxPriceInput, setMaxPriceInput] = useState<string>('');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [showCatalogBrowse, setShowCatalogBrowse] = useState<boolean>(false);
+
+  const selectedProductBrand: ProductBrand | null =
+    activeBrand !== 'all' ? normalizeBrandFilter(activeBrand) : null;
+
+  // Keep category synced if server-loaded categories match URL query param
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (route.name !== 'home') return;
+    const { categoryParam, brandParam } = parseCatalogSearchParams(
+      window.location.search
+    );
+    if (categoryParam) {
+      const match = categories.find(
+        (c) => c.id === categoryParam || c.label === categoryParam
+      );
+      if (match) setActiveCategory(match.id);
+    }
+    if (brandParam) {
+      const normalized = normalizeBrandFilter(brandParam);
+      if (normalized) setActiveBrand(productBrandToPhoneFilter(normalized));
+    }
+  }, [categories]);
+
+  // Sync URL query params (?category=...&brand=...) when browsing catalog on home route
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (route.name !== 'home') return;
+    const catLabel =
+      activeCategory !== 'all'
+        ? categories.find((c) => c.id === activeCategory)?.label || null
+        : null;
+    const search = buildCatalogSearch(catLabel, selectedProductBrand);
+    const nextUrl = `/${search}`;
+    const currentUrl =
+      (window.location.pathname.replace(/\/+$/, '') || '/') +
+      window.location.search;
+    if (currentUrl !== nextUrl && !window.location.hash) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [route.name, activeCategory, selectedProductBrand, categories]);
 
   const [selectedColors, setSelectedColors] = useState<
     Record<string, ProductColor>
@@ -523,11 +584,23 @@ export default function App() {
     if (route.name === 'home' && activeCategory !== 'all') {
       const catDef = categories.find((c) => c.id === activeCategory);
       const catLabel = catDef?.label ?? 'محصولات';
+      const brandLabelFa = selectedProductBrand
+        ? PRODUCT_BRAND_LABELS[selectedProductBrand]
+        : null;
+      const seoHeading =
+        activeCategory === 'case' &&
+        selectedProductBrand &&
+        selectedProductBrand !== 'General'
+          ? `قاب ${brandLabelFa}`
+          : brandLabelFa && selectedProductBrand !== 'General'
+          ? `${catLabel} ${brandLabelFa}`
+          : catLabel;
       const subSuffix = customSubcategory ? ` — ${customSubcategory}` : '';
+      const search = buildCatalogSearch(catLabel, selectedProductBrand);
       applyPageSeo({
-        title: `خرید ${catLabel}${subSuffix} | کیس لاین`,
-        description: `مشاهده و خرید آنلاین انواع ${catLabel}${subSuffix} با قیمت شفاف و ارسال سریع در فروشگاه کیس لاین.`,
-        canonicalPath: '/',
+        title: `خرید ${seoHeading}${subSuffix} | کیس لاین`,
+        description: `مشاهده و خرید آنلاین انواع ${seoHeading}${subSuffix} با قیمت شفاف و ارسال سریع در فروشگاه کیس لاین.`,
+        canonicalPath: `/${search}`,
         jsonLd: buildStoreJsonLd(origin),
       });
       return;
@@ -543,6 +616,7 @@ export default function App() {
     route,
     activeProduct,
     activeCategory,
+    selectedProductBrand,
     customSubcategory,
     categories,
     approvedReviews,
@@ -666,6 +740,9 @@ export default function App() {
   const handleSelectCategory = (id: CategoryId) => {
     setActiveCategory(id);
     setCustomSubcategory(null);
+    if (id !== activeCategory) {
+      setActiveBrand('all');
+    }
     if (route.name !== 'home') {
       navigate({ name: 'home' }, { scrollTop: false });
       window.setTimeout(() => {
@@ -676,13 +753,37 @@ export default function App() {
     }
   };
 
+  const handleSelectCaseBrand = (brand: ProductBrand | null) => {
+    setActiveCategory('case');
+    setCustomSubcategory(null);
+    setActiveBrand(brand ? productBrandToPhoneFilter(brand) : 'all');
+    if (route.name !== 'home') {
+      navigate({ name: 'home' }, { scrollTop: false });
+      window.setTimeout(() => {
+        document
+          .getElementById('products-section')
+          ?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    }
+  };
+
+  const handleSelectCatalogBrand = (brand: ProductBrand | null) => {
+    setCustomSubcategory(null);
+    setActiveBrand(brand ? productBrandToPhoneFilter(brand) : 'all');
+  };
+
   const handleSelectSubcategory = (
     categoryId: CategoryId,
     subcategory: string
   ) => {
     setActiveCategory(categoryId);
-    if (STANDARD_BRAND_SET.has(subcategory)) {
-      setActiveBrand(subcategory as PhoneBrandFilter);
+    const normalized = normalizeBrandFilter(subcategory);
+    if (normalized || STANDARD_BRAND_SET.has(subcategory)) {
+      setActiveBrand(
+        normalized
+          ? productBrandToPhoneFilter(normalized)
+          : (subcategory as PhoneBrandFilter)
+      );
       setCustomSubcategory(null);
     } else {
       setActiveBrand('all');
@@ -1440,8 +1541,10 @@ export default function App() {
         categories={categories}
         activeCategory={activeCategory}
         activeSubcategory={activeSubcategoryDisplay}
+        activeBrand={selectedProductBrand}
         onSelectCategory={handleSelectCategory}
         onSelectSubcategory={handleSelectSubcategory}
+        onSelectCaseBrand={handleSelectCaseBrand}
         onOpenCart={() => setIsCartOpen(true)}
         onOpenOrders={() => navigate({ name: 'orders' })}
         onOpenAccount={() =>
@@ -1471,6 +1574,7 @@ export default function App() {
             product={activeProduct}
             allProducts={products}
             initialColor={activeProduct ? getActiveColor(activeProduct) : null}
+            preferredBrand={selectedProductBrand}
             enabledPaymentIds={enabledPaymentIds}
             isWishlisted={
               activeProduct ? wishlistIds.includes(activeProduct.id) : false
@@ -1675,7 +1779,9 @@ export default function App() {
             products={filteredProducts}
             categories={categories}
             activeCategory={activeCategory}
+            activeBrand={selectedProductBrand}
             onSelectCategory={handleSelectCategory}
+            onSelectBrand={handleSelectCatalogBrand}
             sortBy={sortBy}
             onSortChange={setSortBy}
             minPriceInput={minPriceInput}
@@ -1691,10 +1797,15 @@ export default function App() {
             currentUser={currentUser}
             onToggleWishlist={handleToggleWishlist}
             onOpenProduct={(target) =>
-              navigate({
-                name: 'product',
-                productId: getProductRouteId(target),
-              })
+              navigate(
+                {
+                  name: 'product',
+                  productId: getProductRouteId(target),
+                },
+                selectedProductBrand
+                  ? { search: `?brand=${encodeURIComponent(selectedProductBrand)}` }
+                  : undefined
+              )
             }
             onQuickAddToCart={(product, color, model) =>
               handleAddToCart(product, color, model, 1)

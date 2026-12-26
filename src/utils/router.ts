@@ -94,3 +94,32 @@ export function getSafeAuthRedirect(search = ''): 'checkout' | null {
   }
   return null;
 }
+
+export function parseCatalogSearchParams(search = ''): {
+  categoryParam: string | null;
+  brandParam: string | null;
+} {
+  try {
+    const params = new URLSearchParams(search);
+    const categoryParam = params.get('category')?.trim() || null;
+    const brandParam = params.get('brand')?.trim() || null;
+    return { categoryParam, brandParam };
+  } catch {
+    return { categoryParam: null, brandParam: null };
+  }
+}
+
+export function buildCatalogSearch(
+  categoryLabel?: string | null,
+  brand?: string | null
+): string {
+  const params = new URLSearchParams();
+  if (categoryLabel && categoryLabel.trim() && categoryLabel !== 'همه') {
+    params.set('category', categoryLabel.trim());
+  }
+  if (brand && brand.trim() && brand !== 'all') {
+    params.set('brand', brand.trim());
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}

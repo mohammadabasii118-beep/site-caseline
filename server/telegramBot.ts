@@ -8,10 +8,12 @@ import { promisify } from 'node:util';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import type {
+  CategoryDefinition,
   CategoryId,
   Order,
   ParsedProxyInfo,
   Product,
+  ProductBrand,
   ProductColor,
   TelegramActivityLog,
   TelegramBotConfig,
@@ -27,7 +29,10 @@ import {
   mutateDb,
   saveUploadedBuffer,
 } from './storeDb.ts';
-import { getVariantStockKey } from '../src/utils/productHelpers.ts';
+import {
+  detectBrandsFromProductData,
+  getVariantStockKey,
+} from '../src/utils/productHelpers.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1172,34 +1177,144 @@ const COLOR_DICTIONARY: Array<{ keywords: string[]; color: ProductColor }> = [
 ];
 
 const CATEGORY_MAP: Array<{
+  key: 'lens' | 'glass' | 'earbuds' | 'charger' | 'storage' | 'accessory' | 'case';
   id: Exclude<CategoryId, 'all'>;
   label: string;
+  labelHints: string[];
   keywords: string[];
 }> = [
   {
+    key: 'lens',
     id: 'glass',
-    label: 'گلس و محافظ',
-    keywords: ['گلس', 'محافظ صفحه', 'محافظ لنز', 'لنز دوربین', 'پرایوسی', 'سرامیکی', 'glass', 'tempered'],
+    label: 'محافظ لنز',
+    labelHints: ['لنز'],
+    keywords: [
+      'محافظ لنز',
+      'گلس لنز',
+      'لنز دوربین',
+      'حلقه لنز',
+      'lens protector',
+      'camera lens',
+      'lens',
+    ],
   },
   {
+    key: 'glass',
+    id: 'glass',
+    label: 'گلس و محافظ صفحه',
+    labelHints: ['گلس', 'محافظ'],
+    keywords: [
+      'گلس',
+      'محافظ صفحه',
+      'پرایوسی',
+      'سرامیکی',
+      'glass',
+      'tempered',
+    ],
+  },
+  {
+    key: 'earbuds',
     id: 'earbuds',
-    label: 'ایرپاد و صدا',
-    keywords: ['ایرپاد', 'هندزفری', 'هدفون', 'بادز', 'هدست', 'اسپیکر', 'airpods', 'earbuds', 'buds'],
+    label: 'ایرپاد و هندزفری',
+    labelHints: ['ایرپاد', 'هندزفری', 'صدا'],
+    keywords: [
+      'کاور ایرپاد',
+      'کیس ایرپاد',
+      'قاب ایرپاد',
+      'ایرپاد',
+      'airpod',
+      'airpods',
+      'هندزفری',
+      'هدفون',
+      'هدست',
+      'بادز',
+      'اسپیکر',
+      'earbuds',
+      'buds',
+    ],
   },
   {
-    id: 'storage',
-    label: 'حافظه و ذخیره‌سازی',
-    keywords: ['فلش', 'مموری', 'کارت حافظه', 'رم ریدر', 'هارد', 'ssd', 'microsd', 'sd card', 'flash'],
-  },
-  {
+    key: 'charger',
     id: 'charger',
     label: 'کابل و شارژر',
-    keywords: ['شارژر', 'کابل', 'آداپتور', 'کلگی', 'پاوربانک', 'مبدل', 'تبدیل', 'فست شارژ', 'تایپ سی', 'charger', 'cable', 'powerbank', 'type-c', 'usb-c'],
+    labelHints: ['کابل', 'شارژر'],
+    keywords: [
+      'محافظ کابل',
+      'شارژر',
+      'کابل',
+      'آداپتور',
+      'ادا‌پتور',
+      'کلگی',
+      'پاوربانک',
+      'فست شارژ',
+      'تایپ سی',
+      'لایتنینگ',
+      'مبدل',
+      'تبدیل',
+      'charger',
+      'cable',
+      'powerbank',
+      'type-c',
+      'usb-c',
+      'lightning',
+    ],
   },
   {
+    key: 'storage',
+    id: 'storage',
+    label: 'فلش و مموری',
+    labelHints: ['فلش', 'مموری', 'حافظه'],
+    keywords: [
+      'فلش',
+      'مموری',
+      'کارت حافظه',
+      'رم ریدر',
+      'هارد',
+      'otg',
+      'ssd',
+      'microsd',
+      'sd card',
+      'flash',
+    ],
+  },
+  {
+    key: 'accessory',
+    id: 'accessory',
+    label: 'آویز و اکسسوری',
+    labelHints: ['آویز', 'اویز', 'اکسسوری', 'جانبی', 'سایر'],
+    keywords: [
+      'آویز',
+      'اویز',
+      'پاپ سوکت',
+      'پاپ‌سوکت',
+      'popsocket',
+      'جاکلیدی',
+      'جاسوئیچی',
+      'استند',
+      'هولدر',
+      'لانیارد',
+      'lanyard',
+    ],
+  },
+  {
+    key: 'case',
     id: 'case',
     label: 'قاب گوشی',
-    keywords: ['قاب', 'کیس', 'کاور', 'گارد', 'سیلیکونی', 'مگ‌سیف', 'مگ سیف', 'مگنتی', 'چرم', 'بامپر', 'case', 'cover', 'magsafe'],
+    labelHints: ['قاب'],
+    keywords: [
+      'قاب',
+      'کیس',
+      'کاور',
+      'گارد',
+      'سیلیکونی',
+      'مگ‌سیف',
+      'مگ سیف',
+      'مگنتی',
+      'بامپر',
+      'case',
+      'cover',
+      'magsafe',
+    ],
   },
 ];
 
@@ -1467,17 +1582,129 @@ function extractColors(normalizedText: string): ProductColor[] {
   return found.length > 0 ? found : [{ name: 'مشکی', hex: '#111827' }];
 }
 
-function extractCategory(normalizedText: string): {
+function resolveCategoryFromSite(
+  entry: (typeof CATEGORY_MAP)[number],
+  existingCategories?: CategoryDefinition[]
+): { id: Exclude<CategoryId, 'all'>; label: string } {
+  if (Array.isArray(existingCategories) && existingCategories.length > 0) {
+    const selectable = existingCategories.filter((c) => c.id !== 'all');
+    const byLabel = selectable.find((c) => {
+      const lbl = c.label.toLowerCase();
+      return entry.labelHints.some((hint) => lbl.includes(hint));
+    });
+    if (byLabel && byLabel.id !== 'all') {
+      return { id: byLabel.id, label: byLabel.label };
+    }
+    const byId = selectable.find((c) => c.id === entry.id);
+    if (byId && byId.id !== 'all') {
+      return {
+        id: byId.id,
+        label: entry.key === 'lens' ? 'محافظ لنز' : byId.label,
+      };
+    }
+  }
+  return { id: entry.id, label: entry.label };
+}
+
+function hasStandalonePersianWord(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s،,.\\-/:؛()\\[\\]])${escaped}(?:$|[\\s،,.\\-/:؛()\\[\\]])`, 'i').test(
+    text
+  );
+}
+
+function detectCategoryKeyInText(
+  text: string,
+  allowCaseFallback: boolean
+): (typeof CATEGORY_MAP)[number]['key'] | null {
+  const lower = text.toLowerCase();
+  const hasExplicitCaseWord =
+    /(قاب|کیس|کاور|گارد|سیلیکونی|مگ‌سیف|مگ سیف|بامپر|\bcase\b|\bcover\b|\bmagsafe\b)/i.test(
+      lower
+    );
+  const hasAirpodWord =
+    /(ایرپاد|airpod|هندزفری|هدفون|هدست|بادز|earbuds|buds)/i.test(lower);
+
+  // AirPod cases/covers must always classify as earbuds, not phone cases
+  if (hasAirpodWord) return 'earbuds';
+
+  // Explicit lens protector (exclude descriptive case phrases like "محافظت از لنز")
+  const lensCleaned = lower
+    .replace(/محافظت\s*از\s*لنز/g, '')
+    .replace(/اطراف\s*لنز/g, '')
+    .replace(/دور\s*لنز/g, '')
+    .replace(/روی\s*لنز/g, '')
+    .replace(/لنز\s*برجسته/g, '');
+  const lensEntry = CATEGORY_MAP.find((c) => c.key === 'lens')!;
+  if (
+    lensEntry.keywords.some((kw) => lensCleaned.includes(kw)) ||
+    (!hasExplicitCaseWord && hasStandalonePersianWord(lensCleaned, 'لنز'))
+  ) {
+    return 'lens';
+  }
+
+  // Screen glass & protectors (guard against "قاب مات" / "مگ‌سیف مات")
+  const glassEntry = CATEGORY_MAP.find((c) => c.key === 'glass')!;
+  if (glassEntry.keywords.some((kw) => lower.includes(kw))) {
+    return 'glass';
+  }
+  if (hasStandalonePersianWord(lower, 'مات') && !hasExplicitCaseWord) {
+    return 'glass';
+  }
+
+  // Cables, chargers, cable protectors
+  const chargerEntry = CATEGORY_MAP.find((c) => c.key === 'charger')!;
+  if (chargerEntry.keywords.some((kw) => lower.includes(kw))) {
+    return 'charger';
+  }
+
+  // Flash drives & memory cards (standalone "رم" so "نرم"/"چرم"/"کرم" never false-match)
+  const storageEntry = CATEGORY_MAP.find((c) => c.key === 'storage')!;
+  if (
+    storageEntry.keywords.some((kw) => lower.includes(kw)) ||
+    hasStandalonePersianWord(lower, 'رم')
+  ) {
+    return 'storage';
+  }
+
+  // Accessories (straps, charms, popsockets, stands — standalone "بند" so "رنگبندی" never false-match)
+  const accEntry = CATEGORY_MAP.find((c) => c.key === 'accessory')!;
+  if (
+    accEntry.keywords.some((kw) => lower.includes(kw)) ||
+    (!hasExplicitCaseWord && hasStandalonePersianWord(lower, 'بند'))
+  ) {
+    return 'accessory';
+  }
+
+  if (allowCaseFallback && hasExplicitCaseWord) {
+    return 'case';
+  }
+
+  return null;
+}
+
+function extractCategory(
+  normalizedText: string,
+  title = '',
+  existingCategories?: CategoryDefinition[]
+): {
   id: Exclude<CategoryId, 'all'>;
   label: string;
 } {
-  const lower = normalizedText.toLowerCase();
-  for (const cat of CATEGORY_MAP) {
-    if (cat.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
-      return { id: cat.id, label: cat.label };
-    }
+  // 1. Prioritize the cleaned title so body noise (e.g. "لنز برجسته", "نرم", "مات") doesn't misclassify cases
+  const titleKey = title ? detectCategoryKeyInText(title, true) : null;
+  if (titleKey) {
+    const entry = CATEGORY_MAP.find((c) => c.key === titleKey)!;
+    return resolveCategoryFromSite(entry, existingCategories);
   }
-  return { id: 'case', label: 'قاب گوشی' };
+
+  // 2. Fall back to full caption text (ignoring hashtags & mentions)
+  const bodyWithoutTags = normalizedText
+    .replace(/#[^\s]+/g, ' ')
+    .replace(/@[^\s]+/g, ' ');
+  const bodyKey = detectCategoryKeyInText(bodyWithoutTags, true) ?? 'case';
+  const entry = CATEGORY_MAP.find((c) => c.key === bodyKey)!;
+  return resolveCategoryFromSite(entry, existingCategories);
 }
 
 function extractStock(normalizedText: string): number {
@@ -1862,6 +2089,7 @@ export interface ParsedTelegramCaptionResult {
   numericModelCount?: number;
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
+  brands: ProductBrand[];
   colors: ProductColor[];
   compatibleModels: string[];
   variantStocks?: Record<string, number>;
@@ -1871,7 +2099,8 @@ export interface ParsedTelegramCaptionResult {
 }
 
 export function parseTelegramCaption(
-  rawCaption: string
+  rawCaption: string,
+  existingCategories?: CategoryDefinition[]
 ): ParsedTelegramCaptionResult {
   const normalized = normalizePersianText(String(rawCaption || '').trim());
   const lines = normalized
@@ -1889,7 +2118,7 @@ export function parseTelegramCaption(
   const airpodModels = extractAirpodModels(lines);
   const brandParsed = extractModelsByBrand(lines);
 
-  let category = extractCategory(normalized);
+  let category = extractCategory(normalized, name, existingCategories);
   let compatibleModels: string[];
   let modelsByBrand: ParsedTelegramCaptionResult['modelsByBrand'];
 
@@ -1899,13 +2128,40 @@ export function parseTelegramCaption(
       (_, idx) => `مدل ${toFaDigitsServer(idx + 1)}`
     );
   } else if (airpodModels.length > 0) {
-    category = { id: 'earbuds', label: 'ایرپاد و صدا' };
+    const earbudsEntry = CATEGORY_MAP.find((c) => c.key === 'earbuds')!;
+    category = resolveCategoryFromSite(earbudsEntry, existingCategories);
     compatibleModels = airpodModels;
   } else if (brandParsed.flatModels.length > 0) {
     modelsByBrand = brandParsed.modelsByBrand;
     compatibleModels = brandParsed.flatModels;
   } else {
     compatibleModels = extractCompatibleModels(normalized);
+  }
+
+  // Auto-detect brands strictly according to extracted models & caption text
+  let brands: ProductBrand[];
+  if (airpodModels.length > 0) {
+    brands = ['General'];
+  } else if (modelsByBrand && Object.keys(modelsByBrand).length > 0) {
+    brands = detectBrandsFromProductData({
+      compatibleModels,
+      modelsByBrand,
+    });
+  } else if (
+    category.id === 'earbuds' ||
+    category.id === 'accessory' ||
+    category.id === 'storage'
+  ) {
+    const modelOnlyBrands = detectBrandsFromProductData({ compatibleModels });
+    brands = modelOnlyBrands;
+  } else {
+    const cleanTextForBrands = normalized
+      .replace(/#[^\s]+/g, ' ')
+      .replace(/@[^\s]+/g, ' ');
+    brands = detectBrandsFromProductData({
+      compatibleModels,
+      text: cleanTextForBrands,
+    });
   }
 
   const legend = parseColorEmojiLegend(lines, colors);
@@ -1970,6 +2226,7 @@ export function parseTelegramCaption(
     numericModelCount,
     category: category.id,
     categoryLabel: category.label,
+    brands,
     colors,
     compatibleModels,
     variantStocks,
@@ -2281,7 +2538,7 @@ async function importChannelPostsAsProduct(
     }
   }
 
-  const parsed = parseTelegramCaption(caption);
+  const parsed = parseTelegramCaption(caption, currentDb.categories);
   const hasDualPrices =
     parsed.iphonePrice !== null &&
     parsed.androidPrice !== null &&
@@ -2308,6 +2565,7 @@ async function importChannelPostsAsProduct(
       name: parsed.name,
       category: parsed.category,
       categoryLabel: parsed.categoryLabel,
+      brands: parsed.brands,
       price: Math.min(parsed.iphonePrice!, parsed.androidPrice!),
       originalPrice: parsed.originalPrice,
       iphonePrice: parsed.iphonePrice!,
@@ -2334,6 +2592,7 @@ async function importChannelPostsAsProduct(
       name: parsed.name,
       category: parsed.category,
       categoryLabel: parsed.categoryLabel,
+      brands: parsed.brands,
       price: parsed.price,
       originalPrice: parsed.originalPrice,
       iphonePrice: parsed.iphonePrice ?? undefined,
