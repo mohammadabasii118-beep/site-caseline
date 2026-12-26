@@ -1145,12 +1145,12 @@ const COLOR_DICTIONARY: Array<{ keywords: string[]; color: ProductColor }> = [
   { keywords: ['آبی یخی', 'یخی', 'ice blue'], color: { name: 'آبی یخی', hex: '#93C5FD' } },
   { keywords: ['سرمه‌ای', 'سرمه ای', 'سرمه', 'navy'], color: { name: 'سرمه‌ای', hex: '#1E293B' } },
   { keywords: ['آبی تیره', 'dark blue'], color: { name: 'آبی تیره', hex: '#1D4ED8' } },
-  { keywords: ['آبی', 'blue'], color: { name: 'آبی', hex: '#2563EB' } },
+  { keywords: ['آبی', 'ابی', 'blue'], color: { name: 'آبی', hex: '#2563EB' } },
   { keywords: ['زغالی', 'نوک مدادی', 'charcoal', 'graphite'], color: { name: 'زغالی', hex: '#374151' } },
   { keywords: ['مشکی', 'سیاه', 'black'], color: { name: 'مشکی', hex: '#111827' } },
   { keywords: ['سفید', 'white'], color: { name: 'سفید', hex: '#F8FAFC' } },
   { keywords: ['شفاف', 'بیرنگ', 'بی رنگ', 'بی‌رنگ', 'کلیر', 'clear'], color: { name: 'شفاف', hex: '#E2E8F0' } },
-  { keywords: ['برگندی', 'آلبالویی', 'گیلاسی', 'مارون', 'burgundy', 'maroon', 'wine', 'cherry'], color: { name: 'برگندی', hex: '#7F1D1D' } },
+  { keywords: ['چری', 'آلبالویی', 'الباتویی', 'آلبالو', 'برگندی', 'گیلاسی', 'مارون', 'burgundy', 'maroon', 'wine', 'cherry'], color: { name: 'چری', hex: '#7F1D1D' } },
   { keywords: ['زرشکی'], color: { name: 'زرشکی', hex: '#9F1239' } },
   { keywords: ['قرمز', 'red'], color: { name: 'قرمز', hex: '#DC2626' } },
   { keywords: ['سبز یشمی', 'یشمی', 'emerald', 'teal'], color: { name: 'سبز یشمی', hex: '#0F766E' } },
@@ -1227,15 +1227,14 @@ function parseNumericPriceToken(
   if (u.includes('هزار') || u === 'k') {
     return Math.round(num * 1000);
   }
-  // Shorthand Iranian shop channel pricing (e.g. "قیمت : 798" => 798,000 Toman)
+  // Shorthand Iranian shop channel pricing (e.g. "قیمت : 798" => 798,000 Toman, "1250" => 1,250,000)
   if (
     allowShorthandThousand &&
     !isGroupedThousands &&
-    Number.isInteger(num) &&
-    num >= 50 &&
+    num > 0 &&
     num < 10000
   ) {
-    return num * 1000;
+    return Math.round(num * 1000);
   }
   return Math.round(num);
 }
@@ -1394,8 +1393,62 @@ function extractCompatibleModels(normalizedText: string): string[] {
 function extractColors(normalizedText: string): ProductColor[] {
   const found: ProductColor[] = [];
   const usedNames = new Set<string>();
-  let remaining = normalizedText.toLowerCase();
 
+  // Priority 1: Explicit line starting with "رنگ :" or "رنگ‌بندی :"
+  const lines = normalizedText.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const cleanLine = stripDecorativeEmojis(rawLine).trim();
+    const m = /^(?:رنگ(?:\s*بندی|‌?بندی)?|colors?)\s*[:：\-]\s*(.+)$/i.exec(
+      cleanLine
+    );
+    if (!m) continue;
+
+    const rawTokens = m[1]
+      .replace(/[؛;.]/g, ' ')
+      .split(/[\s,،/|+]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2 && !/^(و|تا|رنگ|موجود|ندارد|فقط)$/.test(t));
+
+    // Match longest multi-word dictionary phrases first from the raw chunk
+    let working = m[1].toLowerCase();
+    for (const entry of COLOR_DICTIONARY) {
+      if (usedNames.has(entry.color.name)) continue;
+      const hasMulti = entry.keywords.some((kw) => kw.includes(' '));
+      if (!hasMulti) continue;
+      const hit = entry.keywords.find((kw) => working.includes(kw.toLowerCase()));
+      if (hit) {
+        usedNames.add(entry.color.name);
+        found.push(entry.color);
+        working = working.split(hit.toLowerCase()).join(' ');
+      }
+    }
+
+    for (const token of rawTokens) {
+      const lowerToken = token.toLowerCase();
+      // Skip tokens already consumed by multi-word phrases
+      if (!working.includes(lowerToken)) continue;
+      const matched = COLOR_DICTIONARY.find((entry) =>
+        entry.keywords.some(
+          (kw) =>
+            kw.toLowerCase() === lowerToken ||
+            (lowerToken.length >= 3 && kw.toLowerCase().includes(lowerToken))
+        )
+      );
+      const colorObj: ProductColor = matched
+        ? matched.color
+        : { name: token, hex: '#94A3B8' };
+      if (!usedNames.has(colorObj.name)) {
+        usedNames.add(colorObj.name);
+        found.push(colorObj);
+      }
+      if (found.length >= 12) break;
+    }
+
+    if (found.length > 0) return found;
+  }
+
+  // Priority 2: Scan full text for dictionary keywords
+  let remaining = normalizedText.toLowerCase();
   for (const entry of COLOR_DICTIONARY) {
     if (usedNames.has(entry.color.name)) continue;
     const matchedKw = entry.keywords.find((kw) =>
@@ -1407,7 +1460,7 @@ function extractColors(normalizedText: string): ProductColor[] {
       for (const kw of entry.keywords) {
         remaining = remaining.split(kw.toLowerCase()).join(' ');
       }
-      if (found.length >= 6) break;
+      if (found.length >= 8) break;
     }
   }
 
@@ -1611,6 +1664,189 @@ function cleanProductTitle(rawLine: string): string {
     .slice(0, 140);
 }
 
+function toFaDigitsServer(num: number): string {
+  return String(num).replace(/\d/g, (d) =>
+    String.fromCharCode(d.charCodeAt(0) + 1728)
+  );
+}
+
+function cleanModelLineItem(rawLine: string): string {
+  return stripDecorativeEmojis(rawLine)
+    .replace(/^[\s\-–—_*>|•▪▫📱🌌🔥⚡✨]+/gu, '')
+    .replace(/[؛;]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function extractNumericModelCount(normalizedText: string): number | undefined {
+  const patterns = [
+    /تعداد\s*مدل(?:\s*ها)?\s*[:：\-]?\s*([0-9]+)\s*(?:تا|عدد|مدل)?/i,
+    /\b([0-9]+)\s*مدل(?:\s*(?:مختلف|جذاب|زیبا|طرح|تا))?\b/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(normalizedText);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (Number.isFinite(n) && n >= 2 && n <= 100) {
+        return n;
+      }
+    }
+  }
+  return undefined;
+}
+
+function extractAirpodModels(lines: string[]): string[] {
+  const models: string[] = [];
+  const seen = new Set<string>();
+  const airpodModelRe =
+    /^air\s*pods?\s*(?:pro|max|\d)(?:\s*(?:pro|max|gen|نسل)?\s*[\d,\s/&+-]*)?$/i;
+  for (const rawLine of lines) {
+    const cleaned = cleanModelLineItem(rawLine);
+    if (!cleaned || /^(قیمت|price|رنگ|موجودی|سفارش|ارسال)/i.test(cleaned)) {
+      continue;
+    }
+    if (
+      airpodModelRe.test(cleaned) &&
+      cleaned.length <= 35 &&
+      !seen.has(cleaned.toLowerCase())
+    ) {
+      seen.add(cleaned.toLowerCase());
+      models.push(cleaned);
+    }
+  }
+  return models;
+}
+
+function extractModelsByBrand(lines: string[]): {
+  modelsByBrand?: {
+    iPhone?: string[];
+    Samsung?: string[];
+    Xiaomi?: string[];
+  };
+  flatModels: string[];
+} {
+  const groups: {
+    iPhone: string[];
+    Samsung: string[];
+    Xiaomi: string[];
+  } = {
+    iPhone: [],
+    Samsung: [],
+    Xiaomi: [],
+  };
+
+  let activeBrand: 'iPhone' | 'Samsung' | 'Xiaomi' | null = null;
+  let foundAnyHeader = false;
+
+  const isStopLine = (cleaned: string): boolean =>
+    /^(?:قیمت|price|رنگ|color|موجودی|تعداد\s*مدل|سفارش|ارسال|دایرکت|آیدی|#|@)/i.test(
+      cleaned
+    );
+
+  for (const rawLine of lines) {
+    const cleaned = cleanModelLineItem(rawLine);
+    if (!cleaned) continue;
+
+    // Detect brand headers such as "iPhone :", "Samsung:", "Xiaomi :"
+    const headerMatch =
+      /^(?:گوشی\s*)?(iphone|آیفون|ایفون|ايفون|samsung|سامسونگ|xiaomi|شیائومی|شیایومی)\s*[:：]\s*(.*)$/i.exec(
+        cleaned
+      );
+    if (headerMatch) {
+      foundAnyHeader = true;
+      const b = headerMatch[1].toLowerCase();
+      if (/iphone|آیفون|ایفون|ايفون/.test(b)) activeBrand = 'iPhone';
+      else if (/samsung|سامسونگ/.test(b)) activeBrand = 'Samsung';
+      else activeBrand = 'Xiaomi';
+
+      const inlineRest = headerMatch[2]?.trim();
+      if (inlineRest && inlineRest.length >= 2 && !isStopLine(inlineRest)) {
+        const parts = inlineRest
+          .split(/[,،]+/)
+          .map((p) => p.trim())
+          .filter((p) => p.length >= 2);
+        for (const p of parts) {
+          if (!groups[activeBrand].includes(p)) groups[activeBrand].push(p);
+        }
+      }
+      continue;
+    }
+
+    if (activeBrand) {
+      if (isStopLine(cleaned)) {
+        activeBrand = null;
+        continue;
+      }
+      if (cleaned.length >= 2 && cleaned.length <= 50) {
+        if (!groups[activeBrand].includes(cleaned)) {
+          groups[activeBrand].push(cleaned);
+        }
+      }
+    }
+  }
+
+  if (!foundAnyHeader) {
+    return { flatModels: [] };
+  }
+
+  const result: {
+    iPhone?: string[];
+    Samsung?: string[];
+    Xiaomi?: string[];
+  } = {};
+  if (groups.iPhone.length > 0) result.iPhone = groups.iPhone;
+  if (groups.Samsung.length > 0) result.Samsung = groups.Samsung;
+  if (groups.Xiaomi.length > 0) result.Xiaomi = groups.Xiaomi;
+
+  const flatModels = [
+    ...(result.iPhone || []),
+    ...(result.Samsung || []),
+    ...(result.Xiaomi || []),
+  ];
+
+  return {
+    modelsByBrand: Object.keys(result).length > 0 ? result : undefined,
+    flatModels,
+  };
+}
+
+function buildSmartTitle(lines: string[]): string {
+  const candidates: string[] = [];
+  for (const line of lines) {
+    const cleaned = cleanProductTitle(line).replace(/[؛;]+$/g, '').trim();
+    if (cleaned.length < 2) continue;
+    if (/^(?:قیمت|price|رنگ|color|موجودی|تعداد\s*مدل|iphone|samsung|xiaomi|آیفون|سامسونگ|شیائومی)\s*[:：]/i.test(cleaned)) {
+      break;
+    }
+    candidates.push(cleaned);
+    if (candidates.length >= 2) break;
+  }
+
+  if (candidates.length === 0) {
+    return `محصول تلگرام ${new Date().toLocaleDateString('fa-IR')}`;
+  }
+
+  if (candidates.length === 1) {
+    return candidates[0].slice(0, 140);
+  }
+
+  const [line1, line2] = candidates;
+  const line1IsMostlyLatin =
+    /[A-Za-z]/.test(line1) && !/[\u0600-\u06FF]/.test(line1);
+  const line2HasPersian = /[\u0600-\u06FF]/.test(line2);
+  const line1HasPersian = /[\u0600-\u06FF]/.test(line1);
+  const line2IsMostlyLatin =
+    /[A-Za-z]/.test(line2) && !/[\u0600-\u06FF]/.test(line2);
+
+  if (line1IsMostlyLatin && line2HasPersian) {
+    return `${line2} (${line1})`.slice(0, 150);
+  }
+  if (line1HasPersian && line2IsMostlyLatin) {
+    return `${line1} (${line2})`.slice(0, 150);
+  }
+  return line1.slice(0, 140);
+}
+
 export interface ParsedTelegramCaptionResult {
   name: string;
   price: number;
@@ -1618,6 +1854,12 @@ export interface ParsedTelegramCaptionResult {
   originalPrice?: number;
   iphonePrice: number | null;
   androidPrice: number | null;
+  modelsByBrand?: {
+    iPhone?: string[];
+    Samsung?: string[];
+    Xiaomi?: string[];
+  };
+  numericModelCount?: number;
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
   colors: ProductColor[];
@@ -1628,36 +1870,47 @@ export interface ParsedTelegramCaptionResult {
   features: string[];
 }
 
-export function parseTelegramCaption(rawCaption: string): ParsedTelegramCaptionResult {
+export function parseTelegramCaption(
+  rawCaption: string
+): ParsedTelegramCaptionResult {
   const normalized = normalizePersianText(String(rawCaption || '').trim());
   const lines = normalized
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // Pick first meaningful line as title (skip pure hashtag or empty lines)
-  let name = '';
-  for (const line of lines) {
-    const candidate = cleanProductTitle(line);
-    if (candidate.length >= 2) {
-      name = candidate;
-      break;
-    }
-  }
-  if (!name) {
-    name = `محصول تلگرام ${new Date().toLocaleDateString('fa-IR')}`;
-  }
-
+  const name = buildSmartTitle(lines);
   const dualPrices = extractDualPrices(normalized);
-  const category = extractCategory(normalized);
   const colors = extractColors(normalized);
-  const compatibleModels = extractCompatibleModels(normalized);
   const stock = extractStock(normalized);
-  const legend = parseColorEmojiLegend(lines, colors);
 
-  // Also ensure any color mapped from legend emojis is included in colors
+  // Detect numeric models, AirPods, or brand-grouped phone models
+  const numericModelCount = extractNumericModelCount(normalized);
+  const airpodModels = extractAirpodModels(lines);
+  const brandParsed = extractModelsByBrand(lines);
+
+  let category = extractCategory(normalized);
+  let compatibleModels: string[];
+  let modelsByBrand: ParsedTelegramCaptionResult['modelsByBrand'];
+
+  if (numericModelCount && numericModelCount >= 2) {
+    compatibleModels = Array.from(
+      { length: numericModelCount },
+      (_, idx) => `مدل ${toFaDigitsServer(idx + 1)}`
+    );
+  } else if (airpodModels.length > 0) {
+    category = { id: 'earbuds', label: 'ایرپاد و صدا' };
+    compatibleModels = airpodModels;
+  } else if (brandParsed.flatModels.length > 0) {
+    modelsByBrand = brandParsed.modelsByBrand;
+    compatibleModels = brandParsed.flatModels;
+  } else {
+    compatibleModels = extractCompatibleModels(normalized);
+  }
+
+  const legend = parseColorEmojiLegend(lines, colors);
   for (const legendColor of legend.values()) {
-    if (!colors.some((c) => c.name === legendColor.name) && colors.length < 8) {
+    if (!colors.some((c) => c.name === legendColor.name) && colors.length < 10) {
       colors.push(legendColor);
     }
   }
@@ -1677,7 +1930,10 @@ export function parseTelegramCaption(rawCaption: string): ParsedTelegramCaptionR
       const cleaned = line
         .replace(/^[•▪️▫️▪▫✅✔☑⭐\-–—*]+\s*/u, '')
         .trim();
-      if (cleaned.length >= 3 && !/^(قیمت|موجودی|سفارش|ارسال|دایرکت|آیدی)/i.test(cleaned)) {
+      if (
+        cleaned.length >= 3 &&
+        !/^(قیمت|موجودی|سفارش|ارسال|دایرکت|آیدی|رنگ)/i.test(cleaned)
+      ) {
         features.push(cleaned.slice(0, 140));
       }
       if (features.length >= 6) break;
@@ -1690,18 +1946,28 @@ export function parseTelegramCaption(rawCaption: string): ParsedTelegramCaptionR
   const descriptionLines = lines
     .slice(1)
     .filter((l) => !/^@/.test(l) && !/^#/.test(l))
-    .slice(0, 8);
+    .slice(0, 12);
   const description = (
     descriptionLines.join('\n') || `${name} - موجود در فروشگاه کیس لاین`
-  ).slice(0, 900);
+  ).slice(0, 1000);
+
+  const effectiveBasePrice =
+    dualPrices.iphonePrice && dualPrices.androidPrice
+      ? Math.min(dualPrices.iphonePrice, dualPrices.androidPrice)
+      : dualPrices.price ?? 1000;
 
   return {
     name,
-    price: dualPrices.price ?? 1000,
-    priceFound: dualPrices.price !== null,
+    price: effectiveBasePrice,
+    priceFound:
+      dualPrices.price !== null ||
+      dualPrices.iphonePrice !== null ||
+      dualPrices.androidPrice !== null,
     originalPrice: dualPrices.originalPrice,
     iphonePrice: dualPrices.iphonePrice,
     androidPrice: dualPrices.androidPrice,
+    modelsByBrand,
+    numericModelCount,
     category: category.id,
     categoryLabel: category.label,
     colors,
@@ -2037,49 +2303,28 @@ async function importChannelPostsAsProduct(
   const productsToInsert: Product[] = [];
 
   if (hasDualPrices && parsed.iphonePrice !== null && parsed.androidPrice !== null) {
-    const iphoneModels = parsed.compatibleModels.filter(isIphoneModel);
-    const androidModels = parsed.compatibleModels.filter((m) => !isIphoneModel(m));
-    const finalIphoneModels = iphoneModels.length > 0 ? iphoneModels : ['آیفون'];
-    const finalAndroidModels = androidModels.length > 0 ? androidModels : ['اندروید'];
-
     productsToInsert.push({
-      id: `tg-${primaryPost.message_id}-ip-${randomBytes(2).toString('hex')}`,
-      name: `${parsed.name} (مدل‌های آیفون)`,
+      id: `tg-${primaryPost.message_id}-${randomBytes(3).toString('hex')}`,
+      name: parsed.name,
       category: parsed.category,
       categoryLabel: parsed.categoryLabel,
-      price: parsed.iphonePrice,
+      price: Math.min(parsed.iphonePrice!, parsed.androidPrice!),
       originalPrice: parsed.originalPrice,
+      iphonePrice: parsed.iphonePrice!,
+      androidPrice: parsed.androidPrice!,
+      modelsByBrand: parsed.modelsByBrand,
+      numericModelCount: parsed.numericModelCount,
       description: parsed.description,
       features: parsed.features,
       stock: parsed.stock,
-      variantStocks: buildScopedVariantStocks(finalIphoneModels),
+      variantStocks: parsed.variantStocks,
       colors: parsed.colors,
-      compatibleModels: finalIphoneModels,
+      compatibleModels: parsed.compatibleModels,
       createdAt: Date.now(),
       imageUrl: savedImageUrls[0],
       galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
       status: config.publishMode,
-      telegramSourceMessageId: `${sourceId}:iphone`,
-    });
-
-    productsToInsert.push({
-      id: `tg-${primaryPost.message_id}-an-${randomBytes(2).toString('hex')}`,
-      name: `${parsed.name} (مدل‌های اندروید)`,
-      category: parsed.category,
-      categoryLabel: parsed.categoryLabel,
-      price: parsed.androidPrice,
-      originalPrice: parsed.originalPrice,
-      description: parsed.description,
-      features: parsed.features,
-      stock: parsed.stock,
-      variantStocks: buildScopedVariantStocks(finalAndroidModels),
-      colors: parsed.colors,
-      compatibleModels: finalAndroidModels,
-      createdAt: Date.now() + 1,
-      imageUrl: savedImageUrls[0],
-      galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
-      status: config.publishMode,
-      telegramSourceMessageId: `${sourceId}:android`,
+      telegramSourceMessageId: sourceId,
     });
   } else {
     // Safety: if price wasn't found in caption, save as draft so admin verifies before live publishing
@@ -2091,6 +2336,10 @@ async function importChannelPostsAsProduct(
       categoryLabel: parsed.categoryLabel,
       price: parsed.price,
       originalPrice: parsed.originalPrice,
+      iphonePrice: parsed.iphonePrice ?? undefined,
+      androidPrice: parsed.androidPrice ?? undefined,
+      modelsByBrand: parsed.modelsByBrand,
+      numericModelCount: parsed.numericModelCount,
       description: parsed.description,
       features: parsed.features,
       stock: parsed.stock,
@@ -2121,7 +2370,7 @@ async function importChannelPostsAsProduct(
   if (hasDualPrices) {
     await appendLog(
       'success',
-      `پست دو قیمتی «${parsed.name}» به ۲ محصول مجزا تبدیل شد: آیفون (${parsed.iphonePrice!.toLocaleString(
+      `محصول دو قیمتی «${parsed.name}» ثبت شد: آیفون (${parsed.iphonePrice!.toLocaleString(
         'fa-IR'
       )} تومان) و اندروید (${parsed.androidPrice!.toLocaleString('fa-IR')} تومان) با ${
         parsed.colors.length

@@ -5,7 +5,10 @@ import {
   getStockLabel,
   toPersianDigits,
 } from '../utils/format';
-import { getProductDiscountPercent } from '../utils/productHelpers';
+import {
+  getDisplayCardPrice,
+  getProductDiscountPercent,
+} from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductCardProps {
@@ -27,6 +30,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const stockInfo = getStockLabel(product.stock);
   const discountPct = getProductDiscountPercent(product);
+  const cardPrice = getDisplayCardPrice(product);
   const stockColorClass =
     stockInfo.tone === 'out'
       ? 'text-slate-400'
@@ -163,7 +167,7 @@ export function ProductCard({
                 product.stock <= 0 ? 'text-slate-400' : 'text-blue-950'
               }`}
             >
-              {formatPriceToman(product.price)}
+              {cardPrice.isRange ? `از ${formatPriceToman(cardPrice.amount)}` : formatPriceToman(cardPrice.amount)}
             </p>
           </div>
         </div>

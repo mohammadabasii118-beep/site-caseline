@@ -4,6 +4,7 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'product'; productId: string }
   | { name: 'orders' }
+  | { name: 'checkout' }
   | { name: 'auth' }
   | { name: 'account' }
   | { name: 'guide'; guideId: GuideModalId }
@@ -25,7 +26,15 @@ export function parseRoute(pathname: string, hash = ''): AppRoute {
     return { name: 'orders' };
   }
 
-  if (cleanPath === '/auth' || cleanPath === '/login' || cleanPath === '/register') {
+  if (cleanPath === '/checkout') {
+    return { name: 'checkout' };
+  }
+
+  if (
+    cleanPath === '/auth' ||
+    cleanPath === '/login' ||
+    cleanPath === '/register'
+  ) {
     return { name: 'auth' };
   }
 
@@ -60,6 +69,8 @@ export function getRoutePath(route: AppRoute): string {
       return '/admin';
     case 'orders':
       return '/orders';
+    case 'checkout':
+      return '/checkout';
     case 'auth':
       return '/auth';
     case 'account':
@@ -69,4 +80,17 @@ export function getRoutePath(route: AppRoute): string {
     case 'guide':
       return `/${route.guideId}`;
   }
+}
+
+export function getSafeAuthRedirect(search = ''): 'checkout' | null {
+  try {
+    const params = new URLSearchParams(search);
+    const target = params.get('redirect')?.trim().toLowerCase();
+    if (target === 'checkout' || target === '/checkout') {
+      return 'checkout';
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }

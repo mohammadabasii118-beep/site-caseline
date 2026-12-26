@@ -15,6 +15,7 @@ import {
 import type { FooterSettings, Product, ProductReview } from '../types/store';
 import { sanitizeExternalUrl } from '../data/footerInfo';
 import { formatPriceToman, toPersianDigits } from '../utils/format';
+import { getDisplayCardPrice } from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 function useDragScroll() {
@@ -267,7 +268,12 @@ function MinimalProductCard({
           {product.name}
         </h3>
         <p className="mt-auto text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
-          {formatPriceToman(product.price)}
+          {(() => {
+            const p = getDisplayCardPrice(product);
+            return p.isRange
+              ? `از ${formatPriceToman(p.amount)}`
+              : formatPriceToman(p.amount);
+          })()}
         </p>
       </div>
     </article>
@@ -533,7 +539,12 @@ export function BestSellersCompactBand({
                   {product.name}
                 </p>
                 <p className="text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
-                  {formatPriceToman(product.price)}
+                  {(() => {
+                    const p = getDisplayCardPrice(product);
+                    return p.isRange
+                      ? `از ${formatPriceToman(p.amount)}`
+                      : formatPriceToman(p.amount);
+                  })()}
                 </p>
               </div>
             </button>

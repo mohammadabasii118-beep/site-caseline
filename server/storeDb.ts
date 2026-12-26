@@ -51,7 +51,7 @@ import type {
   TelegramBotConfig,
   UserAccount,
 } from '../src/types/store.ts';
-import { getVariantStockKey } from '../src/utils/productHelpers.ts';
+import { getModelUnitPrice, getVariantStockKey } from '../src/utils/productHelpers.ts';
 
 const scrypt = promisify(scryptCb);
 
@@ -645,6 +645,49 @@ export function sanitizeProductInput(raw: unknown): Product | null {
       ? Math.round(p.originalPrice)
       : undefined;
 
+  const iphonePrice =
+    typeof p.iphonePrice === 'number' &&
+    Number.isFinite(p.iphonePrice) &&
+    p.iphonePrice > 0
+      ? Math.round(p.iphonePrice)
+      : undefined;
+
+  const androidPrice =
+    typeof p.androidPrice === 'number' &&
+    Number.isFinite(p.androidPrice) &&
+    p.androidPrice > 0
+      ? Math.round(p.androidPrice)
+      : undefined;
+
+  let modelsByBrand: Product['modelsByBrand'];
+  if (p.modelsByBrand && typeof p.modelsByBrand === 'object') {
+    const cleanArr = (arr: unknown): string[] | undefined => {
+      if (!Array.isArray(arr)) return undefined;
+      const list = arr
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim().slice(0, 80));
+      return list.length > 0 ? list : undefined;
+    };
+    const iPhone = cleanArr(p.modelsByBrand.iPhone);
+    const Samsung = cleanArr(p.modelsByBrand.Samsung);
+    const Xiaomi = cleanArr(p.modelsByBrand.Xiaomi);
+    if (iPhone || Samsung || Xiaomi) {
+      modelsByBrand = {
+        ...(iPhone ? { iPhone } : {}),
+        ...(Samsung ? { Samsung } : {}),
+        ...(Xiaomi ? { Xiaomi } : {}),
+      };
+    }
+  }
+
+  const numericModelCount =
+    typeof p.numericModelCount === 'number' &&
+    Number.isFinite(p.numericModelCount) &&
+    p.numericModelCount >= 1 &&
+    p.numericModelCount <= 200
+      ? Math.floor(p.numericModelCount)
+      : undefined;
+
   return {
     id:
       typeof p.id === 'string' && p.id.trim().length > 0
@@ -658,6 +701,10 @@ export function sanitizeProductInput(raw: unknown): Product | null {
         : 'لوازم جانبی',
     price,
     originalPrice,
+    iphonePrice,
+    androidPrice,
+    modelsByBrand,
+    numericModelCount,
     description: description.slice(0, 1200),
     fullDescription:
       typeof p.fullDescription === 'string' && p.fullDescription.trim()
@@ -832,7 +879,7 @@ export function createAuthoritativeOrder(
       colorName,
       colorHex,
       selectedModel,
-      unitPrice: product.price,
+      unitPrice: getModelUnitPrice(product, selectedModel),
       quantity: qty,
     });
   }

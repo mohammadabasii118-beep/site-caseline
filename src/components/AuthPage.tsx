@@ -12,6 +12,7 @@ import { toEnglishDigits } from '../utils/format';
 type AuthMode = 'login' | 'register';
 
 interface AuthPageProps {
+  notice?: string | null;
   onRegisterSuccess: (user: PublicUserAccount) => void;
   onLoginSuccess: (user: PublicUserAccount) => void;
   onBackHome: () => void;
@@ -20,6 +21,7 @@ interface AuthPageProps {
 const IRAN_MOBILE_REGEX = /^09\d{9}$/;
 
 export function AuthPage({
+  notice = null,
   onRegisterSuccess,
   onLoginSuccess,
   onBackHome,
@@ -128,6 +130,15 @@ export function AuthPage({
           {mode === 'login' ? 'ورود به حساب' : 'ثبت‌نام'}
         </span>
       </nav>
+
+      {notice && (
+        <div
+          role="status"
+          className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs sm:text-sm font-medium text-blue-900 leading-relaxed text-center"
+        >
+          {notice}
+        </div>
+      )}
 
       {/* Card */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">

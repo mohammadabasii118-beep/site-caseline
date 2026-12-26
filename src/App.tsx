@@ -77,7 +77,12 @@ import {
 } from './utils/api';
 import { parsePriceInput } from './utils/format';
 import { getEffectiveStock } from './utils/productHelpers';
-import { getRoutePath, parseRoute, type AppRoute } from './utils/router';
+import {
+  getRoutePath,
+  getSafeAuthRedirect,
+  parseRoute,
+  type AppRoute,
+} from './utils/router';
 import {
   applyPageSeo,
   buildProductJsonLd,
@@ -271,11 +276,24 @@ export default function App() {
     return parseRoute(window.location.pathname, window.location.hash);
   });
 
-  const navigate = (nextRoute: AppRoute, options?: { scrollTop?: boolean }) => {
-    const nextPath = getRoutePath(nextRoute);
+  const [authRedirect, setAuthRedirect] = useState<'checkout' | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return getSafeAuthRedirect(window.location.search);
+  });
+  const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>(
+    'cart'
+  );
+
+  const navigate = (
+    nextRoute: AppRoute,
+    options?: { scrollTop?: boolean; search?: string }
+  ) => {
+    const nextPath = getRoutePath(nextRoute) + (options?.search || '');
     if (typeof window !== 'undefined') {
-      const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
-      if (currentPath !== nextPath || window.location.hash) {
+      const currentFull =
+        (window.location.pathname.replace(/\/+$/, '') || '/') +
+        window.location.search;
+      if (currentFull !== nextPath || window.location.hash) {
         window.history.pushState({}, '', nextPath);
       }
     }
@@ -288,6 +306,8 @@ export default function App() {
   useEffect(() => {
     const syncRoute = () => {
       setRoute(parseRoute(window.location.pathname, window.location.hash));
+      const r = getSafeAuthRedirect(window.location.search);
+      if (r) setAuthRedirect(r);
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -316,6 +336,65 @@ export default function App() {
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const handleRequireAuthForCheckout = useCallback(() => {
+    setIsCartOpen(false);
+    setAuthRedirect('checkout');
+    setToastMessage(
+      'برای تکمیل خرید و ثبت سفارش، لطفاً ابتدا وارد شوید یا ثبت‌نام کنید.'
+    );
+    navigate({ name: 'auth' }, { search: '?redirect=checkout' });
+  }, []);
+
+  const handleAuthCompleted = (
+    user: PublicUserAccount,
+    isRegister: boolean
+  ) => {
+    setCurrentUser(user);
+    void hydrateUserOrders();
+    const shouldReturnToCheckout =
+      authRedirect === 'checkout' ||
+      (typeof window !== 'undefined' &&
+        getSafeAuthRedirect(window.location.search) === 'checkout');
+    setAuthRedirect(null);
+
+    if (shouldReturnToCheckout) {
+      setToastMessage(
+        isRegister
+          ? `خوش آمدید ${user.fullName}! به مرحله تسویه‌حساب هدایت شدید.`
+          : `خوش آمدید ${user.fullName}! می‌توانید خرید خود را تکمیل کنید.`
+      );
+      navigate({ name: 'home' }, { scrollTop: false });
+      if (cart.length > 0) {
+        setCartInitialStep('checkout');
+        setIsCartOpen(true);
+      }
+      return;
+    }
+
+    setToastMessage(
+      isRegister
+        ? `خوش آمدید، ${user.fullName}!`
+        : `سلام ${user.fullName}، با موفقیت وارد شدید.`
+    );
+    navigate({ name: 'account' });
+  };
+
+  // Protect direct access to /checkout route
+  useEffect(() => {
+    if (route.name !== 'checkout') return;
+    if (!currentUser) {
+      handleRequireAuthForCheckout();
+      return;
+    }
+    navigate({ name: 'home' }, { scrollTop: false });
+    if (cart.length > 0) {
+      setCartInitialStep('checkout');
+      setIsCartOpen(true);
+    } else {
+      setToastMessage('سبد خرید شما خالی است.');
+    }
+  }, [route.name, currentUser, cart.length, handleRequireAuthForCheckout]);
 
   const showErrorToast = (err: unknown, fallback = 'خطا در ارتباط با سرور.') => {
     setToastMessage(err instanceof Error ? err.message : fallback);
@@ -1360,19 +1439,17 @@ export default function App() {
 
         {route.name === 'auth' && (
           <AuthPage
-            onRegisterSuccess={(newUser) => {
-              setCurrentUser(newUser);
-              void hydrateUserOrders();
-              setToastMessage(`خوش آمدید، ${newUser.fullName}!`);
-              navigate({ name: 'account' });
+            notice={
+              authRedirect === 'checkout'
+                ? 'برای تکمیل خرید و ثبت سفارش، لطفاً ابتدا وارد حساب کاربری شوید یا ثبت‌نام کنید. سبد خرید شما کاملاً محفوظ است.'
+                : null
+            }
+            onRegisterSuccess={(newUser) => handleAuthCompleted(newUser, true)}
+            onLoginSuccess={(user) => handleAuthCompleted(user, false)}
+            onBackHome={() => {
+              setAuthRedirect(null);
+              navigate({ name: 'home' });
             }}
-            onLoginSuccess={(user) => {
-              setCurrentUser(user);
-              void hydrateUserOrders();
-              setToastMessage(`سلام ${user.fullName}، با موفقیت وارد شدید.`);
-              navigate({ name: 'account' });
-            }}
-            onBackHome={() => navigate({ name: 'home' })}
           />
         )}
 
@@ -1547,6 +1624,9 @@ export default function App() {
         discountCodes={[]}
         shippingSettings={shippingSettings}
         currentUser={currentUser}
+        initialStep={cartInitialStep}
+        onInitialStepConsumed={() => setCartInitialStep('cart')}
+        onRequireAuth={handleRequireAuthForCheckout}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}

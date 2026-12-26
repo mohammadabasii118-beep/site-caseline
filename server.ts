@@ -322,6 +322,66 @@ function checkRateLimit(
   return true;
 }
 
+// Strict brute-force lockout for /api/admin/login: >5 failed attempts blocks IP for 15 minutes
+const ADMIN_LOGIN_MAX_FAILURES = 5;
+const ADMIN_LOGIN_LOCK_MS = 15 * 60 * 1000;
+const adminLoginFailures = new Map<
+  string,
+  { count: number; lockedUntil: number; windowResetAt: number }
+>();
+
+function getAdminLoginLockRemainingMinutes(ip: string): number {
+  const entry = adminLoginFailures.get(ip);
+  if (!entry) return 0;
+  const now = Date.now();
+  if (entry.lockedUntil > now) {
+    return Math.max(1, Math.ceil((entry.lockedUntil - now) / 60_000));
+  }
+  if (now > entry.windowResetAt) {
+    adminLoginFailures.delete(ip);
+  }
+  return 0;
+}
+
+function recordAdminLoginFailure(ip: string): {
+  locked: boolean;
+  remainingAttempts: number;
+  lockMinutes: number;
+} {
+  const now = Date.now();
+  const existing = adminLoginFailures.get(ip);
+  if (!existing || now > existing.windowResetAt) {
+    adminLoginFailures.set(ip, {
+      count: 1,
+      lockedUntil: 0,
+      windowResetAt: now + ADMIN_LOGIN_LOCK_MS,
+    });
+    return {
+      locked: false,
+      remainingAttempts: ADMIN_LOGIN_MAX_FAILURES - 1,
+      lockMinutes: 0,
+    };
+  }
+  existing.count += 1;
+  if (existing.count >= ADMIN_LOGIN_MAX_FAILURES) {
+    existing.lockedUntil = now + ADMIN_LOGIN_LOCK_MS;
+    return {
+      locked: true,
+      remainingAttempts: 0,
+      lockMinutes: 15,
+    };
+  }
+  return {
+    locked: false,
+    remainingAttempts: ADMIN_LOGIN_MAX_FAILURES - existing.count,
+    lockMinutes: 0,
+  };
+}
+
+function clearAdminLoginFailures(ip: string): void {
+  adminLoginFailures.delete(ip);
+}
+
 function getEnvAdminPassword(): string {
   return (process.env.ADMIN_PASSWORD || '').trim();
 }
@@ -460,7 +520,13 @@ app.post('/api/coupons/validate', async (req, res) => {
 
 app.post('/api/orders', async (req, res) => {
   const session = getValidSession(req);
-  const userId = session?.role === 'user' ? session.userId : undefined;
+  if (!session || session.role !== 'user' || !session.userId) {
+    res.status(401).json({
+      error: 'برای تکمیل خرید و ثبت سفارش، لطفاً ابتدا وارد حساب کاربری خود شوید.',
+    });
+    return;
+  }
+  const userId = session.userId;
   const savedReceiptUrl = await saveImageIfBase64(
     req.body?.payment?.receiptImageUrl,
     'receipt'
@@ -844,7 +910,15 @@ app.post('/api/admin/setup', async (req, res) => {
 });
 
 app.post('/api/admin/login', async (req, res) => {
-  if (!checkRateLimit(req, res, 'admin-login', 12)) return;
+  const clientIp = req.ip || 'unknown';
+  const lockedMinutes = getAdminLoginLockRemainingMinutes(clientIp);
+  if (lockedMinutes > 0) {
+    res.status(429).json({
+      error: `به دلیل وارد کردن بیش از حد رمز اشتباه، دسترسی از این IP به مدت ${lockedMinutes.toLocaleString('fa-IR')} دقیقه مسدود شده است. لطفاً بعداً دوباره تلاش کنید.`,
+    });
+    return;
+  }
+
   const password =
     typeof req.body?.password === 'string' ? req.body.password.trim() : '';
   if (!password) {
@@ -876,10 +950,21 @@ app.post('/api/admin/login', async (req, res) => {
   }
 
   if (!verified) {
-    res.status(401).json({ error: 'رمز عبور اشتباه است. لطفاً دوباره تلاش کنید.' });
+    const failure = recordAdminLoginFailure(clientIp);
+    if (failure.locked) {
+      res.status(429).json({
+        error:
+          'تعداد تلاش‌های ناموفق به حد مجاز (۵ بار) رسید. دسترسی ورود به پنل مدیریت از این IP به مدت ۱۵ دقیقه مسدود شد.',
+      });
+      return;
+    }
+    res.status(401).json({
+      error: `رمز عبور اشتباه است. (${failure.remainingAttempts.toLocaleString('fa-IR')} تلاش دیگر باقی مانده است.)`,
+    });
     return;
   }
 
+  clearAdminLoginFailures(clientIp);
   const token = createSession('admin');
   setAdminSessionCookie(req, res, token);
   res.json({ ok: true, token, source });

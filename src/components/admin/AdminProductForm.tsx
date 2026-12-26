@@ -60,6 +60,21 @@ export function AdminProductForm({
       ? formatNumberFa(initialProduct.originalPrice)
       : ''
   );
+  const [iphonePriceInput, setIphonePriceInput] = useState(
+    initialProduct?.iphonePrice
+      ? formatNumberFa(initialProduct.iphonePrice)
+      : ''
+  );
+  const [androidPriceInput, setAndroidPriceInput] = useState(
+    initialProduct?.androidPrice
+      ? formatNumberFa(initialProduct.androidPrice)
+      : ''
+  );
+  const [numericCountInput, setNumericCountInput] = useState(
+    initialProduct?.numericModelCount
+      ? String(initialProduct.numericModelCount)
+      : ''
+  );
   const [stockInput, setStockInput] = useState(
     initialProduct ? String(initialProduct.stock) : '10'
   );
@@ -356,6 +371,17 @@ export function AdminProductForm({
         parsedOriginalPrice !== null && parsedOriginalPrice > parsedPrice!
           ? parsedOriginalPrice
           : undefined,
+      iphonePrice: iphonePriceInput.trim()
+        ? parsePriceInput(iphonePriceInput) || undefined
+        : undefined,
+      androidPrice: androidPriceInput.trim()
+        ? parsePriceInput(androidPriceInput) || undefined
+        : undefined,
+      modelsByBrand: initialProduct?.modelsByBrand,
+      numericModelCount: (() => {
+        const n = Number.parseInt(toEnglishDigits(numericCountInput).trim(), 10);
+        return Number.isFinite(n) && n >= 1 && n <= 100 ? n : undefined;
+      })(),
       stock: parsedStock,
       variantStocks:
         Object.keys(variantStocks).length > 0 ? variantStocks : undefined,
@@ -550,6 +576,95 @@ export function AdminProductForm({
                   return null;
                 })()
               )}
+            </div>
+
+            {/* Dual Pricing (Optional: iPhone & Android) + Numeric Models */}
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-prod-iphone-price"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  قیمت آیفون (اختیاری - تومان)
+                </label>
+                <input
+                  id="admin-prod-iphone-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={iphonePriceInput}
+                  onChange={(e) => {
+                    const parsed = parsePriceInput(e.target.value);
+                    setIphonePriceInput(
+                      parsed !== null ? formatNumberFa(parsed) : ''
+                    );
+                  }}
+                  placeholder="مثلاً ۷۹۸٬۰۰۰"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-prod-android-price"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  قیمت اندروید (اختیاری - تومان)
+                </label>
+                <input
+                  id="admin-prod-android-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={androidPriceInput}
+                  onChange={(e) => {
+                    const parsed = parsePriceInput(e.target.value);
+                    setAndroidPriceInput(
+                      parsed !== null ? formatNumberFa(parsed) : ''
+                    );
+                  }}
+                  placeholder="مثلاً ۶۹۸٬۰۰۰"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-prod-numeric-models"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  تعداد مدل عددی (اختیاری)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="admin-prod-numeric-models"
+                    type="text"
+                    inputMode="numeric"
+                    value={numericCountInput}
+                    onChange={(e) => setNumericCountInput(e.target.value)}
+                    placeholder="مثلاً ۲۰"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const n = Number.parseInt(
+                        toEnglishDigits(numericCountInput).trim(),
+                        10
+                      );
+                      if (Number.isFinite(n) && n >= 2 && n <= 100) {
+                        setCompatibleModels(
+                          Array.from(
+                            { length: n },
+                            (_, idx) => `مدل ${toPersianDigits(idx + 1)}`
+                          )
+                        );
+                      }
+                    }}
+                    className="h-10 px-2.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-xs font-semibold text-slate-700 hover:text-blue-700 whitespace-nowrap cursor-pointer"
+                  >
+                    ساخت لیست
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1.5">

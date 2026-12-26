@@ -40,6 +40,14 @@ export interface Product {
   categoryLabel: string;
   price: number;
   originalPrice?: number;
+  iphonePrice?: number;
+  androidPrice?: number;
+  modelsByBrand?: {
+    iPhone?: string[];
+    Samsung?: string[];
+    Xiaomi?: string[];
+  };
+  numericModelCount?: number;
   description: string;
   fullDescription?: string;
   features: string[];

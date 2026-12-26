@@ -108,3 +108,85 @@ export function getBundleSuggestions(
 
   return picked;
 }
+
+export function isIphoneModelName(model?: string): boolean {
+  if (!model) return false;
+  return /آیفون|ایفون|ايفون|iphone/i.test(model);
+}
+
+export function isAndroidModelName(model?: string): boolean {
+  if (!model) return false;
+  return /سامسونگ|samsung|شیائومی|شیایومی|xiaomi|redmi|poco|ردمی|پوکو|اندروید|android/i.test(
+    model
+  );
+}
+
+export function hasDualPricing(product: Product): boolean {
+  return Boolean(
+    typeof product.iphonePrice === 'number' &&
+      product.iphonePrice > 0 &&
+      typeof product.androidPrice === 'number' &&
+      product.androidPrice > 0 &&
+      product.iphonePrice !== product.androidPrice
+  );
+}
+
+export function getModelUnitPrice(
+  product: Product,
+  selectedModel?: string
+): number {
+  const hasIphone =
+    typeof product.iphonePrice === 'number' && product.iphonePrice > 0;
+  const hasAndroid =
+    typeof product.androidPrice === 'number' && product.androidPrice > 0;
+
+  if (selectedModel && (hasIphone || hasAndroid)) {
+    if (
+      hasIphone &&
+      (product.modelsByBrand?.iPhone?.includes(selectedModel) ||
+        isIphoneModelName(selectedModel))
+    ) {
+      return product.iphonePrice!;
+    }
+    if (
+      hasAndroid &&
+      (product.modelsByBrand?.Samsung?.includes(selectedModel) ||
+        product.modelsByBrand?.Xiaomi?.includes(selectedModel) ||
+        isAndroidModelName(selectedModel))
+    ) {
+      return product.androidPrice!;
+    }
+  }
+
+  return product.price;
+}
+
+export function getDisplayCardPrice(product: Product): {
+  amount: number;
+  isRange: boolean;
+} {
+  if (hasDualPricing(product)) {
+    return {
+      amount: Math.min(product.iphonePrice!, product.androidPrice!),
+      isRange: true,
+    };
+  }
+  return {
+    amount: product.price,
+    isRange: false,
+  };
+}
+
+export function isNumericModelList(product: Product): boolean {
+  if (
+    typeof product.numericModelCount === 'number' &&
+    product.numericModelCount > 0
+  ) {
+    return true;
+  }
+  if (product.compatibleModels.length < 2) return false;
+  return product.compatibleModels.every((m) =>
+    /^مدل\s*[۰-۹0-9]+$/.test(m.trim())
+  );
+}
+

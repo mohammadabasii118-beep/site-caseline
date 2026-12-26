@@ -44,7 +44,10 @@ import {
   toPersianDigits,
 } from '../utils/format';
 import { compressImageToBase64 } from '../utils/imageCompress';
-import { getEffectiveStock } from '../utils/productHelpers';
+import {
+  getEffectiveStock,
+  getModelUnitPrice,
+} from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 type DrawerStep = 'cart' | 'checkout' | 'gateway' | 'card_to_card' | 'success';
@@ -59,6 +62,9 @@ interface CartDrawerProps {
   discountCodes: DiscountRule[];
   shippingSettings: ShippingSettings;
   currentUser?: PublicUserAccount | null;
+  initialStep?: 'cart' | 'checkout';
+  onInitialStepConsumed?: () => void;
+  onRequireAuth?: () => void;
   onUpdateQuantity: (
     productId: string,
     colorName: string,
@@ -97,6 +103,9 @@ export function CartDrawer({
   discountCodes,
   shippingSettings,
   currentUser = null,
+  initialStep = 'cart',
+  onInitialStepConsumed,
+  onRequireAuth,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
@@ -219,6 +228,40 @@ export function CartDrawer({
     }
   }, [isOpen, step, currentUser]);
 
+  useEffect(() => {
+    if (isOpen && initialStep === 'checkout') {
+      if (currentUser && items.length > 0) {
+        setStep('checkout');
+      } else if (!currentUser && onRequireAuth) {
+        onRequireAuth();
+      }
+      onInitialStepConsumed?.();
+    }
+  }, [isOpen, initialStep, currentUser, items.length, onRequireAuth, onInitialStepConsumed]);
+
+  useEffect(() => {
+    if (
+      isOpen &&
+      !currentUser &&
+      (step === 'checkout' || step === 'gateway' || step === 'card_to_card')
+    ) {
+      setStep('cart');
+      if (onRequireAuth) {
+        onRequireAuth();
+      }
+    }
+  }, [isOpen, currentUser, step, onRequireAuth]);
+
+  const handleProceedToCheckout = () => {
+    if (!currentUser) {
+      if (onRequireAuth) {
+        onRequireAuth();
+      }
+      return;
+    }
+    setStep('checkout');
+  };
+
   if (!isOpen) {
     return null;
   }
@@ -233,7 +276,8 @@ export function CartDrawer({
     );
 
   const subtotal = enrichedItems.reduce(
-    (sum, { item, product }) => sum + product.price * item.quantity,
+    (sum, { item, product }) =>
+      sum + getModelUnitPrice(product, item.selectedModel) * item.quantity,
     0
   );
   const discountAmount = calculateDiscountAmount(subtotal, appliedDiscount);
@@ -676,7 +720,10 @@ export function CartDrawer({
                               </div>
 
                               <p className="text-sm font-bold text-blue-950 tabular-nums whitespace-nowrap">
-                                {formatPriceToman(product.price * item.quantity)}
+                                {formatPriceToman(
+                                  getModelUnitPrice(product, item.selectedModel) *
+                                    item.quantity
+                                )}
                               </p>
                             </div>
                           </div>
@@ -804,7 +851,7 @@ export function CartDrawer({
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setStep('checkout')}
+                    onClick={handleProceedToCheckout}
                     className="flex-1 h-11 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
                   >
                     ادامه و انتخاب روش پرداخت

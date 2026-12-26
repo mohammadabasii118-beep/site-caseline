@@ -16,7 +16,10 @@ import type {
   SortOption,
 } from '../types/store';
 import { formatPriceToman } from '../utils/format';
-import { getEffectiveStock } from '../utils/productHelpers';
+import {
+  getDisplayCardPrice,
+  getEffectiveStock,
+} from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 interface CatalogPageViewProps {
@@ -422,7 +425,12 @@ export function CatalogPageView({
                         {product.name}
                       </h2>
                       <p className="text-sm font-bold text-slate-900 tabular-nums text-left">
-                        {formatPriceToman(product.price)}
+                        {(() => {
+                          const p = getDisplayCardPrice(product);
+                          return p.isRange
+                            ? `از ${formatPriceToman(p.amount)}`
+                            : formatPriceToman(p.amount);
+                        })()}
                       </p>
                     </div>
                   </div>
