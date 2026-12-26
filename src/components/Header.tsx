@@ -201,10 +201,15 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`سبد خرید، ${toPersianDigits(cartCount)} کالا`}
-              className="relative w-10 h-10 rounded-xl bg-[#242424] hover:bg-black text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              className="relative w-10 h-10 rounded-xl bg-[#242424] hover:bg-black text-white flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={1.9} />
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white">
+              <span
+                key={cartCount}
+                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white ${
+                  cartCount > 0 ? 'animate-cart-bump' : ''
+                }`}
+              >
                 {toPersianDigits(cartCount)}
               </span>
             </button>
@@ -329,7 +334,10 @@ export function Header({
           <span className="relative inline-flex">
             <ShoppingCart className="w-5 h-5" strokeWidth={1.9} />
             {cartCount > 0 && (
-              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold tabular-nums flex items-center justify-center">
+              <span
+                key={cartCount}
+                className="animate-cart-bump absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold tabular-nums flex items-center justify-center"
+              >
                 {toPersianDigits(cartCount)}
               </span>
             )}

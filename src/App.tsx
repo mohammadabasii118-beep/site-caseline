@@ -1654,6 +1654,18 @@ export default function App() {
       />
 
       <main className="flex-1">
+        <div
+          key={
+            route.name === 'product'
+              ? `product-${route.productId}`
+              : route.name === 'guide'
+              ? `guide-${route.guideId}`
+              : route.name === 'home' && isCatalogView
+              ? 'catalog'
+              : route.name
+          }
+          className="animate-page-enter"
+        >
         {route.name === 'product' &&
           (!hasLoadedStore && !activeProduct ? (
             <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
@@ -1974,6 +1986,7 @@ export default function App() {
             }
           />
         )}
+        </div>
       </main>
 
       <Footer

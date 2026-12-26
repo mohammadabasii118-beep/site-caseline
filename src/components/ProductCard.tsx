@@ -59,14 +59,14 @@ export function ProductCard({
       role="button"
       tabIndex={0}
       aria-label={`مشاهده جزئیات ${product.name}`}
-      className="group bg-white rounded-xl border border-slate-200/90 overflow-hidden flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300/80 hover:shadow-[0_10px_28px_-12px_rgba(30,58,138,0.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+      className="group bg-white rounded-xl border border-slate-200/90 overflow-hidden flex flex-col cursor-pointer transition-all duration-300 ease-out hover:-translate-y-1 hover:border-blue-300/85 hover:shadow-[0_14px_32px_-14px_rgba(30,58,138,0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
     >
       {/* Uniform 4:3 Studio Frame */}
       <div className="relative aspect-[4/3] w-full bg-[#E7EDF3] overflow-hidden">
         <ProductVisual
           product={product}
           selectedColorHex={selectedColor.hex}
-          className={`transition-transform duration-300 ease-out group-hover:scale-[1.03] ${
+          className={`transition-transform duration-500 ease-out group-hover:scale-[1.05] ${
             product.stock <= 0 ? 'opacity-65 grayscale-[30%]' : ''
           }`}
         />
@@ -92,14 +92,15 @@ export function ProductCard({
                 : `افزودن ${product.name} به علاقه‌مندی‌ها`
             }
             aria-pressed={isWishlisted}
-            className={`absolute top-2.5 left-2.5 w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            className={`absolute top-2.5 left-2.5 w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 active:scale-90 shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               isWishlisted
                 ? 'bg-white text-rose-600'
-                : 'bg-white/90 hover:bg-white text-slate-500 hover:text-rose-600'
+                : 'bg-white/90 hover:bg-white text-slate-500 hover:text-rose-600 hover:scale-105'
             }`}
           >
             <Heart
-              className="w-4 h-4"
+              key={isWishlisted ? 'liked' : 'unliked'}
+              className={`w-4 h-4 ${isWishlisted ? 'animate-heart-pop' : ''}`}
               strokeWidth={1.9}
               fill={isWishlisted ? 'currentColor' : 'none'}
             />

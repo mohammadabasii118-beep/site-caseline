@@ -37,11 +37,11 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
           {/* Right Side (RTL): Clean Bold Headline + Subtitle + Pill CTA */}
           <div className="md:col-span-5 text-center space-y-4 order-1">
             {isCustomHeadline ? (
-              <h1 className="text-3xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-slate-900 leading-[1.35] [text-wrap:balance]">
+              <h1 className="animate-fade-up text-3xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-slate-900 leading-[1.35] [text-wrap:balance]">
                 {banner.title}
               </h1>
             ) : (
-              <h1 className="text-3xl sm:text-4xl lg:text-[3rem] font-extrabold text-slate-900 leading-[1.35] tracking-tight">
+              <h1 className="animate-fade-up text-3xl sm:text-4xl lg:text-[3rem] font-extrabold text-slate-900 leading-[1.35] tracking-tight">
                 کیس لاین،
                 <br />
                 به وسعت{' '}
@@ -49,27 +49,29 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
               </h1>
             )}
 
-            <p className="text-sm sm:text-base lg:text-[17px] text-slate-700 leading-relaxed">
+            <p className="animate-fade-up anim-delay-1 text-sm sm:text-base lg:text-[17px] text-slate-700 leading-relaxed">
               {isCustomHeadline
                 ? banner.subtitle
                 : 'خرید تکی و عمده قاب گوشی و لوازم جانبی'}
             </p>
 
-            <div className="pt-2 flex justify-center">
-              <span className="h-11 px-7 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white text-sm font-bold transition-colors inline-flex items-center gap-2 whitespace-nowrap">
+            <div className="animate-fade-up anim-delay-2 pt-2 flex justify-center">
+              <span className="cta-sheen h-11 px-7 rounded-full bg-blue-600 group-hover:bg-blue-700 group-hover:shadow-[0_10px_24px_-8px_rgba(37,99,235,0.55)] text-white text-sm font-bold transition-all duration-200 group-hover:-translate-y-0.5 group-active:scale-95 inline-flex items-center gap-2 whitespace-nowrap">
                 <span>{ctaLabel}</span>
-                <ArrowLeft className="w-4 h-4 shrink-0 transition-transform group-hover:-translate-x-0.5" strokeWidth={2.2} />
+                <ArrowLeft className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:-translate-x-1" strokeWidth={2.2} />
               </span>
             </div>
           </div>
 
           {/* Left Side (RTL): Seamless Cutout Studio Trio on Pure White */}
-          <div className="md:col-span-7 order-2 flex items-center justify-center">
-            <img
-              src={heroCasesStudio}
-              alt="مجموعه قاب‌های منتخب کیس لاین"
-              className="w-full max-w-[540px] h-auto object-contain mix-blend-multiply select-none transition-transform duration-300 group-hover:scale-[1.015]"
-            />
+          <div className="md:col-span-7 order-2 flex items-center justify-center animate-hero-image">
+            <div className="w-full max-w-[540px] animate-hero-float">
+              <img
+                src={heroCasesStudio}
+                alt="مجموعه قاب‌های منتخب کیس لاین"
+                className="w-full h-auto object-contain mix-blend-multiply select-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+              />
+            </div>
           </div>
         </div>
       </div>

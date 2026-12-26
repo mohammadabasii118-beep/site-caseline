@@ -21,6 +21,7 @@ import {
   getActivePartnerDiscount,
   getDisplayCardPrice,
 } from '../utils/productHelpers';
+import { useScrollReveal } from '../hooks/useScrollReveal';
 import { ProductVisual } from './ProductVisual';
 
 function useDragScroll() {
@@ -131,26 +132,28 @@ export function QuickHighlightsBar({
   return (
     <div className="bg-white pt-5 pb-2">
       <div className="max-w-5xl mx-auto px-4 flex items-start justify-center gap-7 sm:gap-9">
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const Icon = item.icon;
           const inner = (
             <>
               <span
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2.5px] bg-gradient-to-tr ${item.ringClass} flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
+                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2.5px] bg-gradient-to-tr ${item.ringClass} flex items-center justify-center transition-all duration-300 group-hover:scale-110 group-hover:-translate-y-0.5 group-hover:shadow-[0_10px_22px_-8px_rgba(37,99,235,0.45)] group-active:scale-95`}
               >
                 <span className="w-full h-full rounded-full bg-white p-[2.5px] flex items-center justify-center">
                   <span
                     className={`w-full h-full rounded-full bg-gradient-to-tr ${item.ringClass} flex items-center justify-center text-white`}
                   >
-                    <Icon className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={1.9} />
+                    <Icon className="w-5 h-5 sm:w-6 sm:h-6 transition-transform duration-300 group-hover:rotate-6" strokeWidth={1.9} />
                   </span>
                 </span>
               </span>
-              <span className="text-[11px] sm:text-xs font-semibold text-slate-800 whitespace-nowrap">
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-800 whitespace-nowrap transition-colors group-hover:text-blue-600">
                 {item.label}
               </span>
             </>
           );
+
+          const entryClass = `animate-fade-up ${idx === 0 ? '' : 'anim-delay-1'}`;
 
           if (item.href) {
             return (
@@ -159,7 +162,7 @@ export function QuickHighlightsBar({
                 href={item.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex flex-col items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-xl p-1"
+                className={`${entryClass} group flex flex-col items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-xl p-1`}
               >
                 {inner}
               </a>
@@ -171,7 +174,7 @@ export function QuickHighlightsBar({
               key={item.id}
               type="button"
               onClick={onScrollToContact}
-              className="group flex flex-col items-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-xl p-1"
+              className={`${entryClass} group flex flex-col items-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-xl p-1`}
             >
               {inner}
             </button>
@@ -220,15 +223,15 @@ function MinimalProductCard({
       }}
       className={`group bg-white flex flex-col h-full select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
         bordered
-          ? 'rounded-xl border border-slate-200/85 hover:border-blue-200 p-2 transition-all hover:shadow-[0_10px_28px_-16px_rgba(30,58,138,0.22)]'
-          : 'px-2.5 pt-2 pb-4'
+          ? 'rounded-xl border border-slate-200/85 hover:border-blue-300/80 p-2 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_14px_30px_-16px_rgba(30,58,138,0.24)]'
+          : 'px-2.5 pt-2 pb-4 transition-transform duration-300 ease-out hover:-translate-y-0.5'
       }`}
     >
       <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-slate-50 pointer-events-none">
         <ProductVisual
           product={product}
           selectedColorHex={firstColorHex}
-          className="transition-transform duration-300 group-hover:scale-105"
+          className="transition-transform duration-500 ease-out group-hover:scale-[1.06]"
         />
 
         <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-auto">
@@ -243,14 +246,15 @@ function MinimalProductCard({
               e.stopPropagation();
               onToggleWishlist(product.id);
             }}
-            className={`w-7 h-7 rounded-full bg-white/95 shadow-sm flex items-center justify-center transition-transform active:scale-90 cursor-pointer ${
+            className={`w-7 h-7 rounded-full bg-white/95 shadow-sm flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-90 cursor-pointer ${
               isWishlisted
                 ? 'text-rose-600'
                 : 'text-slate-700 hover:text-rose-600'
             }`}
           >
             <Heart
-              className="w-3.5 h-3.5"
+              key={isWishlisted ? 'liked' : 'unliked'}
+              className={`w-3.5 h-3.5 ${isWishlisted ? 'animate-heart-pop' : ''}`}
               fill={isWishlisted ? 'currentColor' : 'none'}
               strokeWidth={1.9}
             />
@@ -330,6 +334,7 @@ export function NewArrivalsSection({
   onOpenProduct,
 }: NewArrivalsSectionProps) {
   const drag = useDragScroll();
+  const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
   const newest = [...products]
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
@@ -339,8 +344,11 @@ export function NewArrivalsSection({
 
   return (
     <section
+      ref={reveal.ref}
       id="new-arrivals-section"
-      className="bg-white py-8 sm:py-10 scroll-mt-20"
+      className={`bg-white py-8 sm:py-10 scroll-mt-20 reveal-section ${
+        reveal.isVisible ? 'is-visible' : ''
+      }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
@@ -411,22 +419,26 @@ export function MostViewedSection({
   onOpenProduct,
 }: MostViewedSectionProps) {
   const drag = useDragScroll();
+  const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
   const items = products.slice(0, 10);
   if (items.length === 0) return null;
 
   return (
     <section
+      ref={reveal.ref}
       id="most-viewed-section"
-      className="bg-white py-9 sm:py-12 scroll-mt-20"
+      className={`bg-white py-9 sm:py-12 scroll-mt-20 reveal-section ${
+        reveal.isVisible ? 'is-visible' : ''
+      }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <div className="flex items-center justify-center gap-3">
-          <Sparkles className="w-5 h-5 text-blue-500" strokeWidth={1.8} />
+          <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft" strokeWidth={1.8} />
           <h2 className="text-xl sm:text-2xl font-bold text-blue-600">
             پربازدیدها
           </h2>
-          <Sparkles className="w-5 h-5 text-blue-500" strokeWidth={1.8} />
+          <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft anim-delay-2" strokeWidth={1.8} />
         </div>
 
         <div
@@ -488,11 +500,17 @@ export function FeaturedGalleryStrip({
   approvedReviews,
   onOpenProduct,
 }: FeaturedGalleryStripProps) {
+  const reveal = useScrollReveal<HTMLElement>(0.05);
   const featured = products.slice(0, 6);
   if (featured.length < 3) return null;
 
   return (
-    <section className="bg-white py-8 sm:py-10">
+    <section
+      ref={reveal.ref}
+      className={`bg-white py-8 sm:py-10 reveal-section ${
+        reveal.isVisible ? 'is-visible' : ''
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
         <h2 className="text-lg sm:text-xl font-bold text-slate-900 text-right">
           محصولات منتخب
@@ -516,12 +534,12 @@ export function FeaturedGalleryStrip({
                 key={`feat-${product.id}`}
                 type="button"
                 onClick={() => onOpenProduct(product)}
-                className="group relative aspect-square rounded-2xl overflow-hidden bg-slate-100 cursor-pointer active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="group relative aspect-square rounded-2xl overflow-hidden bg-slate-100 cursor-pointer active:scale-[0.97] transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_14px_28px_-14px_rgba(30,58,138,0.28)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <ProductVisual
                   product={product}
                   selectedColorHex={product.colors[0]?.hex || '#2563EB'}
-                  className="transition-transform duration-300 group-hover:scale-105"
+                  className="transition-transform duration-500 ease-out group-hover:scale-110"
                 />
                 <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-950/60 backdrop-blur-[2px] text-white text-[10px] sm:text-[11px] font-medium tabular-nums">
                   <Star className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-400 fill-current" />
@@ -549,14 +567,18 @@ export function BestSellersCompactBand({
   currentUser = null,
   onOpenProduct,
 }: BestSellersCompactBandProps) {
+  const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
   const list = products.filter((p) => p.stock > 0).slice(0, 12);
   if (list.length === 0) return null;
 
   return (
     <section
+      ref={reveal.ref}
       id="bestsellers-section"
-      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 scroll-mt-20"
+      className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 scroll-mt-20 reveal-section ${
+        reveal.isVisible ? 'is-visible' : ''
+      }`}
     >
       <div className="rounded-3xl bg-[#F4F5F7] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
         <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
@@ -569,7 +591,7 @@ export function BestSellersCompactBand({
               key={`best-${product.id}`}
               type="button"
               onClick={() => onOpenProduct(product)}
-              className="group bg-white rounded-2xl p-2.5 sm:p-3 flex items-center gap-3.5 text-right transition-all hover:shadow-[0_8px_22px_-12px_rgba(30,58,138,0.18)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="group bg-white rounded-2xl p-2.5 sm:p-3 flex items-center gap-3.5 text-right transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_12px_26px_-12px_rgba(30,58,138,0.22)] active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <div className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-slate-50 shrink-0">
                 <ProductVisual
@@ -633,9 +655,15 @@ interface AboutFaqSectionProps {
 
 export function AboutFaqSection({ onOpenGuide }: AboutFaqSectionProps) {
   const [expanded, setExpanded] = useState(false);
+  const reveal = useScrollReveal<HTMLElement>(0.05);
 
   return (
-    <section className="bg-white pt-10 pb-16 sm:pt-14 sm:pb-20">
+    <section
+      ref={reveal.ref}
+      className={`bg-white pt-10 pb-16 sm:pt-14 sm:pb-20 reveal-section ${
+        reveal.isVisible ? 'is-visible' : ''
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-14">
         <div className="space-y-3 text-right max-w-4xl">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
