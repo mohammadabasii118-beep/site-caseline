@@ -27,7 +27,6 @@ import {
   type GuideModalId,
 } from './data/footerInfo';
 import {
-  INITIAL_PRODUCTS,
   PHONE_BRAND_FILTERS,
   SORT_OPTIONS,
   STORE_CATEGORIES,
@@ -161,8 +160,10 @@ function matchesPhoneBrand(product: Product, brand: PhoneBrandFilter): boolean {
 }
 
 export default function App() {
-  // Server-backed store state
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  // Server-backed store state (never flash demo INITIAL_PRODUCTS on refresh)
+  const [products, setProducts] = useState<Product[]>([]);
+  const [hasLoadedStore, setHasLoadedStore] = useState(false);
+  const [storeLoadFailed, setStoreLoadFailed] = useState(false);
   const [categories, setCategories] =
     useState<CategoryDefinition[]>(STORE_CATEGORIES);
   const [enabledPaymentIds, setEnabledPaymentIds] = useState<PaymentMethodId[]>(
@@ -217,7 +218,7 @@ export default function App() {
   >(ORDER_REFS_STORAGE_KEY, [], isValidOrderRefsArray);
 
   // Storefront data loader
-  const refreshPublicStore = useCallback(async () => {
+  const refreshPublicStore = useCallback(async (): Promise<boolean> => {
     try {
       const data = await storeApi.getStore();
       setProducts(data.products);
@@ -229,8 +230,13 @@ export default function App() {
       setHeroBanner(data.heroBanner);
       setApprovedReviews(data.approvedReviews);
       if (data.partnerSettings) setPartnerSettings(data.partnerSettings);
+      setHasLoadedStore(true);
+      setStoreLoadFailed(false);
+      return true;
     } catch {
+      setStoreLoadFailed(true);
       // Keep current rendered data if temporarily offline
+      return false;
     }
   }, []);
 
@@ -269,7 +275,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshPublicStore();
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
+    const loadWithRetry = async () => {
+      const ok = await refreshPublicStore();
+      if (!ok && !cancelled) {
+        retryTimer = window.setTimeout(() => {
+          void refreshPublicStore();
+        }, 2000);
+      }
+    };
+
+    void loadWithRetry();
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -285,6 +303,10 @@ export default function App() {
     }, 30000);
 
     return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer);
+      }
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.clearInterval(intervalId);
@@ -1632,44 +1654,63 @@ export default function App() {
       />
 
       <main className="flex-1">
-        {route.name === 'product' && (
-          <ProductPage
-            product={activeProduct}
-            allProducts={products}
-            initialColor={activeProduct ? getActiveColor(activeProduct) : null}
-            preferredBrand={selectedProductBrand}
-            enabledPaymentIds={enabledPaymentIds}
-            isWishlisted={
-              activeProduct ? wishlistIds.includes(activeProduct.id) : false
-            }
-            wishlistIds={wishlistIds}
-            approvedReviews={
-              activeProduct
-                ? approvedReviews.filter(
-                    (r) => r.productId === activeProduct.id
-                  )
-                : []
-            }
-            currentUser={currentUser}
-            onToggleWishlist={handleToggleWishlist}
-            onSubmitReview={handleSubmitReview}
-            onSubmitStockAlert={handleSubmitStockAlert}
-            onBackHome={() => navigate({ name: 'home' })}
-            onSelectCategory={handleSelectCategory}
-            onOpenProduct={(target) =>
-              navigate({ name: 'product', productId: getProductRouteId(target) })
-            }
-            onAddToCart={handleAddToCart}
-            onOpenCart={() => setIsCartOpen(true)}
-            getActiveColor={getActiveColor}
-            onSelectCardColor={(productId, color) =>
-              setSelectedColors((prev) => ({
-                ...prev,
-                [productId]: color,
-              }))
-            }
-          />
-        )}
+        {route.name === 'product' &&
+          (!hasLoadedStore && !activeProduct ? (
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
+              <p className="text-sm font-medium">
+                {storeLoadFailed
+                  ? 'ارتباط با سرور برقرار نشد؛ لطفاً کمی صبر کنید یا دوباره تلاش کنید.'
+                  : 'در حال بارگذاری اطلاعات محصول...'}
+              </p>
+              {storeLoadFailed && (
+                <button
+                  type="button"
+                  onClick={() => void refreshPublicStore()}
+                  className="mt-1 h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  تلاش مجدد
+                </button>
+              )}
+            </div>
+          ) : (
+            <ProductPage
+              product={activeProduct}
+              allProducts={products}
+              initialColor={activeProduct ? getActiveColor(activeProduct) : null}
+              preferredBrand={selectedProductBrand}
+              enabledPaymentIds={enabledPaymentIds}
+              isWishlisted={
+                activeProduct ? wishlistIds.includes(activeProduct.id) : false
+              }
+              wishlistIds={wishlistIds}
+              approvedReviews={
+                activeProduct
+                  ? approvedReviews.filter(
+                      (r) => r.productId === activeProduct.id
+                    )
+                  : []
+              }
+              currentUser={currentUser}
+              onToggleWishlist={handleToggleWishlist}
+              onSubmitReview={handleSubmitReview}
+              onSubmitStockAlert={handleSubmitStockAlert}
+              onBackHome={() => navigate({ name: 'home' })}
+              onSelectCategory={handleSelectCategory}
+              onOpenProduct={(target) =>
+                navigate({ name: 'product', productId: getProductRouteId(target) })
+              }
+              onAddToCart={handleAddToCart}
+              onOpenCart={() => setIsCartOpen(true)}
+              getActiveColor={getActiveColor}
+              onSelectCardColor={(productId, color) =>
+                setSelectedColors((prev) => ({
+                  ...prev,
+                  [productId]: color,
+                }))
+              }
+            />
+          ))}
 
         {route.name === 'orders' && (
           <OrdersPage
@@ -1783,53 +1824,92 @@ export default function App() {
               onBrowseProducts={handleBrowseProducts}
             />
 
-            <NewArrivalsSection
-              products={products}
-              wishlistIds={wishlistIds}
-              currentUser={currentUser}
-              onToggleWishlist={handleToggleWishlist}
-              onOpenProduct={(target) =>
-                navigate({
-                  name: 'product',
-                  productId: getProductRouteId(target),
-                })
-              }
-            />
+            {!hasLoadedStore && products.length === 0 ? (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+                <div className="flex justify-center mb-6">
+                  <div className="h-6 w-32 rounded-md bg-slate-100 animate-pulse" />
+                </div>
+                {storeLoadFailed ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 py-10 px-4 text-center space-y-3">
+                    <p className="text-sm text-slate-600 font-medium">
+                      دریافت لیست محصولات با خطا مواجه شد.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void refreshPublicStore()}
+                      className="h-9 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer"
+                    >
+                      تلاش مجدد
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                    {[0, 1, 2, 3, 4].map((idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-slate-100 bg-white overflow-hidden animate-pulse"
+                      >
+                        <div className="aspect-square bg-slate-100" />
+                        <div className="p-3 space-y-2">
+                          <div className="h-3.5 bg-slate-100 rounded w-4/5" />
+                          <div className="h-3.5 bg-slate-100 rounded w-1/2" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <>
+                <NewArrivalsSection
+                  products={products}
+                  wishlistIds={wishlistIds}
+                  currentUser={currentUser}
+                  onToggleWishlist={handleToggleWishlist}
+                  onOpenProduct={(target) =>
+                    navigate({
+                      name: 'product',
+                      productId: getProductRouteId(target),
+                    })
+                  }
+                />
 
-            <MostViewedSection
-              products={products}
-              wishlistIds={wishlistIds}
-              currentUser={currentUser}
-              onToggleWishlist={handleToggleWishlist}
-              onOpenProduct={(target) =>
-                navigate({
-                  name: 'product',
-                  productId: getProductRouteId(target),
-                })
-              }
-            />
+                <MostViewedSection
+                  products={products}
+                  wishlistIds={wishlistIds}
+                  currentUser={currentUser}
+                  onToggleWishlist={handleToggleWishlist}
+                  onOpenProduct={(target) =>
+                    navigate({
+                      name: 'product',
+                      productId: getProductRouteId(target),
+                    })
+                  }
+                />
 
-            <FeaturedGalleryStrip
-              products={products}
-              approvedReviews={approvedReviews}
-              onOpenProduct={(target) =>
-                navigate({
-                  name: 'product',
-                  productId: getProductRouteId(target),
-                })
-              }
-            />
+                <FeaturedGalleryStrip
+                  products={products}
+                  approvedReviews={approvedReviews}
+                  onOpenProduct={(target) =>
+                    navigate({
+                      name: 'product',
+                      productId: getProductRouteId(target),
+                    })
+                  }
+                />
 
-            <BestSellersCompactBand
-              products={products}
-              currentUser={currentUser}
-              onOpenProduct={(target) =>
-                navigate({
-                  name: 'product',
-                  productId: getProductRouteId(target),
-                })
-              }
-            />
+                <BestSellersCompactBand
+                  products={products}
+                  currentUser={currentUser}
+                  onOpenProduct={(target) =>
+                    navigate({
+                      name: 'product',
+                      productId: getProductRouteId(target),
+                    })
+                  }
+                />
+              </>
+            )}
 
             <AboutFaqSection
               onOpenGuide={() => navigate({ name: 'guide', guideId: 'faq' })}
@@ -1837,7 +1917,26 @@ export default function App() {
           </div>
         )}
 
-        {route.name === 'home' && isCatalogView && (
+        {route.name === 'home' && isCatalogView && !hasLoadedStore && products.length === 0 && (
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-slate-100 bg-white overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-square bg-slate-100" />
+                  <div className="p-3 space-y-2">
+                    <div className="h-3.5 bg-slate-100 rounded w-4/5" />
+                    <div className="h-3.5 bg-slate-100 rounded w-1/2" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {route.name === 'home' && isCatalogView && (hasLoadedStore || products.length > 0) && (
           <CatalogPageView
             products={filteredProducts}
             categories={categories}

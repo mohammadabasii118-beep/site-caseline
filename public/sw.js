@@ -1,4 +1,4 @@
-const CACHE_NAME = 'caseline-pwa-v2';
+const CACHE_NAME = 'caseline-pwa-v3';
 const CORE_ASSETS = [
   '/',
   '/manifest.json',
