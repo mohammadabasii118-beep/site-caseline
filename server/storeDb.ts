@@ -541,10 +541,19 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
           ? parsed.adminAuth
           : null,
       products: Array.isArray(parsed.products) ? parsed.products : base.products,
-      categories:
-        Array.isArray(parsed.categories) && parsed.categories.length > 0
-          ? parsed.categories
-          : base.categories,
+      categories: (() => {
+        const list =
+          Array.isArray(parsed.categories) && parsed.categories.length > 0
+            ? parsed.categories
+            : base.categories;
+        if (!list.some((c) => c.id === 'accessory')) {
+          return [
+            ...list,
+            { id: 'accessory' as const, label: 'آویز و اکسسوری', subcategories: [] },
+          ];
+        }
+        return list;
+      })(),
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       users: Array.isArray(parsed.users) ? parsed.users : [],
       discountCodes: Array.isArray(parsed.discountCodes)

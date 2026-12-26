@@ -336,6 +336,10 @@ export interface TelegramBotConfig {
   lastUpdateId: number;
   adminChatId?: string;
   notifyNewOrders?: boolean;
+  notifyPartnerRequests?: boolean;
+  autoBackupEnabled?: boolean;
+  autoBackupHour?: number;
+  lastBackupDate?: string;
 }
 
 export interface ParsedProxyInfo {

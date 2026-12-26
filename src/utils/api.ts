@@ -716,6 +716,24 @@ export const adminApi = {
     );
   },
 
+  sendTelegramBackup(payload?: {
+    botToken?: string;
+    adminChatId?: string;
+    proxyUrl?: string;
+    useDirectConnection?: boolean;
+  }): Promise<{
+    ok: boolean;
+    message: string;
+    lastBackupDate?: string;
+    logs: TelegramActivityLog[];
+  }> {
+    return apiRequest(
+      '/api/admin/telegram/send-backup',
+      { method: 'POST', body: JSON.stringify(payload || {}) },
+      'admin'
+    );
+  },
+
   clearTelegramLogs(): Promise<{ logs: TelegramActivityLog[] }> {
     return apiRequest('/api/admin/telegram/logs', { method: 'DELETE' }, 'admin');
   },

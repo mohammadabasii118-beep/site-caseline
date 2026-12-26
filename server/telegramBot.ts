@@ -21,6 +21,7 @@ import type {
   TelegramLiveStatus,
   TelegramLogLevel,
   TelegramProxyProtocol,
+  UserAccount,
 } from '../src/types/store.ts';
 import {
   assertSafeDataPath,
@@ -3107,5 +3108,332 @@ export async function sendTestAdminNotification(
     const friendly = translateNetworkError(err, !effective.useDirectConnection);
     await appendLog('error', `تست اعلان سفارش ناموفق: ${friendly}`, effective);
     return { ok: false, message: friendly };
+  }
+}
+
+function getTehranDateAndHour(now = new Date()): {
+  dateStr: string;
+  hour: number;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value || '00';
+    const rawHour = Number.parseInt(get('hour'), 10);
+    return {
+      dateStr: `${get('year')}-${get('month')}-${get('day')}`,
+      hour: Number.isFinite(rawHour) ? rawHour % 24 : 0,
+    };
+  } catch {
+    return {
+      dateStr: now.toISOString().slice(0, 10),
+      hour: now.getUTCHours(),
+    };
+  }
+}
+
+export async function sendPartnerRequestNotificationToAdmin(user: {
+  fullName: string;
+  mobile: string;
+  partnerRequest?: UserAccount['partnerRequest'];
+}): Promise<void> {
+  try {
+    const db = await loadDb();
+    const config = db.telegramBot;
+    const token = (config.botToken || '').trim();
+    const adminChatId = (config.adminChatId || '').trim();
+
+    if (!config.notifyPartnerRequests || !token || !adminChatId) {
+      return;
+    }
+    if (!token.includes(':') || !ADMIN_CHAT_ID_REGEX.test(adminChatId)) {
+      await appendLog(
+        'warning',
+        'اعلان درخواست همکاری ارسال نشد: توکن ربات یا Admin Chat ID معتبر نیست.',
+        config
+      );
+      return;
+    }
+
+    const agentRes = await prepareAgent(config, true);
+    if (agentRes.error) {
+      await appendLog(
+        'warning',
+        `اعلان درخواست همکاری ارسال نشد: ${agentRes.error}`,
+        config
+      );
+      return;
+    }
+
+    const req = user.partnerRequest;
+    const lines = [
+      '🤝 درخواست همکاری جدید در کیس لاین',
+      `👤 نام: ${user.fullName}`,
+      `📱 موبایل: ${user.mobile}`,
+      req?.shopName ? `🏪 نام فروشگاه: ${req.shopName}` : null,
+      req?.city ? `📍 شهر: ${req.city}` : null,
+      req?.description ? `📝 توضیحات: ${req.description}` : null,
+      `🕒 زمان ثبت: ${formatIranDateTime(req?.requestedAt || new Date().toISOString())}`,
+      'برای تایید یا رد درخواست، وارد تب «کاربران و همکاران» در پنل مدیریت شوید.',
+    ].filter(Boolean) as string[];
+
+    const { api } = await telegramApiCall<{ message_id?: number }>(
+      token,
+      'sendMessage',
+      {
+        chat_id: adminChatId,
+        text: lines.join('\n'),
+        disable_web_page_preview: true,
+      },
+      agentRes.agent,
+      12000
+    );
+
+    if (!api.ok) {
+      await appendLog(
+        'warning',
+        `اعلان درخواست همکاری ارسال نشد: ${translateSendMessageError(
+          api.error_code,
+          api.description,
+          config
+        )}`,
+        config
+      );
+      return;
+    }
+
+    await appendLog(
+      'success',
+      `اعلان درخواست همکاری جدید (${user.fullName}) به تلگرام مدیر ارسال شد.`,
+      config
+    );
+  } catch (err) {
+    const friendly = translateNetworkError(err, true);
+    await appendLog(
+      'warning',
+      `خطا در ارسال اعلان درخواست همکاری به تلگرام: ${friendly}`
+    );
+  }
+}
+
+async function telegramSendDocument(
+  botToken: string,
+  chatId: string,
+  filename: string,
+  fileBuffer: Buffer,
+  caption: string,
+  agent: https.Agent | undefined,
+  timeoutMs = 30000
+): Promise<TelegramApiResponse<{ message_id?: number }>> {
+  const boundary = `----CaseLineBackup${randomBytes(12).toString('hex')}`;
+  const safeFilename = filename.replace(/["\r\n]/g, '_');
+
+  const parts: Buffer[] = [
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`,
+      'utf8'
+    ),
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}\r\n`,
+      'utf8'
+    ),
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="document"; filename="${safeFilename}"\r\nContent-Type: application/json\r\n\r\n`,
+      'utf8'
+    ),
+    fileBuffer,
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  ];
+  const body = Buffer.concat(parts);
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: TELEGRAM_API_HOST,
+        port: 443,
+        path: `/bot${encodeURIComponent(botToken.trim())}/sendDocument`,
+        method: 'POST',
+        agent,
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': body.length,
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          try {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            resolve(JSON.parse(raw) as TelegramApiResponse<{ message_id?: number }>);
+          } catch {
+            reject(new Error('پاسخ نامعتبر از سرور تلگرام دریافت شد.'));
+          }
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('TIMEOUT'));
+    });
+    req.on('error', (err) => reject(err));
+    req.write(body);
+    req.end();
+  });
+}
+
+let isBackupInFlight = false;
+
+export async function sendDatabaseBackupToAdmin(
+  overrideConfig?: Partial<TelegramBotConfig>,
+  reason: 'manual' | 'auto' = 'manual'
+): Promise<{ ok: boolean; message: string; lastBackupDate?: string }> {
+  if (isBackupInFlight) {
+    return {
+      ok: false,
+      message: 'یک بکاپ در حال ارسال است؛ لطفاً چند لحظه صبر کنید.',
+    };
+  }
+
+  isBackupInFlight = true;
+  try {
+    const db = await loadDb();
+    const effective: TelegramBotConfig = {
+      ...db.telegramBot,
+      ...overrideConfig,
+      botToken: (overrideConfig?.botToken ?? db.telegramBot.botToken ?? '').trim(),
+      adminChatId: (
+        overrideConfig?.adminChatId ??
+        db.telegramBot.adminChatId ??
+        ''
+      ).trim(),
+      proxyUrl: (overrideConfig?.proxyUrl ?? db.telegramBot.proxyUrl ?? '').trim(),
+      useDirectConnection:
+        overrideConfig?.useDirectConnection ?? db.telegramBot.useDirectConnection,
+    };
+
+    if (!effective.botToken || !effective.botToken.includes(':')) {
+      return {
+        ok: false,
+        message: 'لطفاً ابتدا توکن معتبر ربات تلگرام را وارد کنید.',
+      };
+    }
+    if (!effective.adminChatId || !ADMIN_CHAT_ID_REGEX.test(effective.adminChatId)) {
+      return {
+        ok: false,
+        message:
+          'آیدی عددی چت مدیر (Admin Chat ID) معتبر نیست. مثلاً 123456789 یا برای گروه -1001234567890.',
+      };
+    }
+
+    const agentRes = await prepareAgent(effective, true);
+    if (agentRes.error) {
+      await appendLog('error', `ارسال بکاپ دیتابیس ناموفق: ${agentRes.error}`, effective);
+      return { ok: false, message: agentRes.error };
+    }
+
+    const { dateStr } = getTehranDateAndHour();
+    const filename = `caseline-backup-${dateStr}.json`;
+    const fileBuffer = Buffer.from(JSON.stringify(db, null, 2), 'utf8');
+    const sizeKb = Math.max(1, Math.round(fileBuffer.length / 1024));
+    const caption = [
+      reason === 'auto'
+        ? '🗄 بکاپ خودکار روزانه دیتابیس کیس لاین'
+        : '🗄 بکاپ دستی دیتابیس کیس لاین',
+      `🕒 زمان: ${formatIranDateTime(new Date().toISOString())}`,
+      `📦 محصولات: ${db.products.length} | سفارش‌ها: ${db.orders.length} | کاربران: ${db.users.length}`,
+      `💾 حجم فایل: ${sizeKb} کیلوبایت`,
+    ].join('\n');
+
+    const api = await telegramSendDocument(
+      effective.botToken,
+      effective.adminChatId,
+      filename,
+      fileBuffer,
+      caption,
+      agentRes.agent,
+      35000
+    );
+
+    if (!api.ok) {
+      const msg = translateSendMessageError(api.error_code, api.description, effective);
+      await appendLog('error', `ارسال بکاپ دیتابیس ناموفق: ${msg}`, effective);
+      return { ok: false, message: msg };
+    }
+
+    await mutateDb((draft) => {
+      draft.telegramBot.lastBackupDate = dateStr;
+    });
+
+    await appendLog(
+      'success',
+      reason === 'auto'
+        ? `بکاپ خودکار روزانه دیتابیس (${sizeKb} کیلوبایت) به تلگرام مدیر ارسال شد.`
+        : `بکاپ دستی دیتابیس (${sizeKb} کیلوبایت) با موفقیت به تلگرام مدیر ارسال شد.`,
+      effective
+    );
+
+    return {
+      ok: true,
+      message: `فایل بکاپ (${sizeKb} کیلوبایت) با موفقیت به تلگرام مدیر ارسال شد.`,
+      lastBackupDate: dateStr,
+    };
+  } catch (err) {
+    const friendly = translateNetworkError(err, true);
+    await appendLog('error', `ارسال بکاپ دیتابیس ناموفق: ${friendly}`);
+    return { ok: false, message: friendly };
+  } finally {
+    isBackupInFlight = false;
+  }
+}
+
+let backupSchedulerTimer: NodeJS.Timeout | null = null;
+
+export function startBackupScheduler(): void {
+  if (backupSchedulerTimer) return;
+  backupSchedulerTimer = setInterval(() => {
+    void (async () => {
+      try {
+        const db = await loadDb();
+        const cfg = db.telegramBot;
+        if (
+          !cfg.autoBackupEnabled ||
+          !cfg.botToken?.trim() ||
+          !cfg.adminChatId?.trim()
+        ) {
+          return;
+        }
+        const targetHour =
+          typeof cfg.autoBackupHour === 'number' &&
+          cfg.autoBackupHour >= 0 &&
+          cfg.autoBackupHour <= 23
+            ? Math.floor(cfg.autoBackupHour)
+            : 3;
+        const { dateStr, hour } = getTehranDateAndHour();
+        if (hour === targetHour && cfg.lastBackupDate !== dateStr) {
+          await sendDatabaseBackupToAdmin(undefined, 'auto');
+        }
+      } catch {
+        // Ignore transient scheduler tick errors
+      }
+    })();
+  }, 60_000);
+  if (typeof backupSchedulerTimer.unref === 'function') {
+    backupSchedulerTimer.unref();
+  }
+}
+
+export function stopBackupScheduler(): void {
+  if (backupSchedulerTimer) {
+    clearInterval(backupSchedulerTimer);
+    backupSchedulerTimer = null;
   }
 }

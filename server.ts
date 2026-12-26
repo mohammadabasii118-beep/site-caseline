@@ -63,8 +63,12 @@ import {
   parseProxyUrl,
   restartTelegramBot,
   runTelegramDiagnostics,
+  sendDatabaseBackupToAdmin,
   sendOrderNotificationToAdmin,
+  sendPartnerRequestNotificationToAdmin,
   sendTestAdminNotification,
+  startBackupScheduler,
+  stopBackupScheduler,
   stopTelegramBot,
 } from './server/telegramBot.ts';
 
@@ -1059,6 +1063,7 @@ app.post(
       res.status(400).json({ error: result.error });
       return;
     }
+    void sendPartnerRequestNotificationToAdmin(result.user);
     res.status(201).json({ user: result.user });
   }
 );
@@ -2028,6 +2033,13 @@ app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
     return;
   }
   const notifyNewOrders = Boolean(raw.notifyNewOrders);
+  const notifyPartnerRequests = Boolean(raw.notifyPartnerRequests);
+  const autoBackupEnabled = Boolean(raw.autoBackupEnabled);
+  const parsedHour = Number(raw.autoBackupHour);
+  const autoBackupHour =
+    Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 23
+      ? Math.floor(parsedHour)
+      : 3;
 
   const saved = await mutateDb((db) => {
     db.telegramBot = {
@@ -2040,6 +2052,9 @@ app.put('/api/admin/telegram/config', requireAdmin, async (req, res) => {
       useDirectConnection,
       adminChatId,
       notifyNewOrders,
+      notifyPartnerRequests,
+      autoBackupEnabled,
+      autoBackupHour,
     };
     return db.telegramBot;
   });
@@ -2123,6 +2138,31 @@ app.post('/api/admin/telegram/test-order-notify', requireAdmin, async (req, res)
   });
 });
 
+app.post('/api/admin/telegram/send-backup', requireAdmin, async (req, res) => {
+  const raw = req.body && typeof req.body === 'object' ? req.body : undefined;
+  const override = raw
+    ? {
+        botToken: typeof raw.botToken === 'string' ? raw.botToken : undefined,
+        adminChatId:
+          typeof raw.adminChatId === 'string' ? raw.adminChatId : undefined,
+        proxyUrl: typeof raw.proxyUrl === 'string' ? raw.proxyUrl : undefined,
+        useDirectConnection:
+          typeof raw.useDirectConnection === 'boolean'
+            ? raw.useDirectConnection
+            : undefined,
+      }
+    : undefined;
+
+  const result = await sendDatabaseBackupToAdmin(override, 'manual');
+  const latestDb = await loadDb();
+  res.json({
+    ok: result.ok,
+    message: result.message,
+    lastBackupDate: result.lastBackupDate,
+    logs: (latestDb.telegramLogs || []).slice(0, 10),
+  });
+});
+
 app.delete('/api/admin/telegram/logs', requireAdmin, async (_req, res) => {
   const logs = await clearTelegramLogs();
   res.json({ logs });
@@ -2160,6 +2200,7 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CaseLine server listening on http://0.0.0.0:${PORT}`);
+    startBackupScheduler();
     if (db.telegramBot.enabled && db.telegramBot.botToken) {
       void restartTelegramBot();
     }
@@ -2167,6 +2208,7 @@ async function startServer(): Promise<void> {
 }
 
 const handleShutdown = () => {
+  stopBackupScheduler();
   void stopTelegramBot().finally(() => {
     process.exit(0);
   });

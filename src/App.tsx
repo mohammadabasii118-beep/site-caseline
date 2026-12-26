@@ -324,9 +324,29 @@ export default function App() {
 
   useEffect(() => {
     const syncRoute = () => {
-      setRoute(parseRoute(window.location.pathname, window.location.hash));
+      const nextRoute = parseRoute(window.location.pathname, window.location.hash);
+      setRoute(nextRoute);
       const r = getSafeAuthRedirect(window.location.search);
       if (r) setAuthRedirect(r);
+
+      if (nextRoute.name === 'home') {
+        const { categoryParam, brandParam } = parseCatalogSearchParams(
+          window.location.search
+        );
+        if (categoryParam) {
+          const match = categories.find(
+            (c) => c.id === categoryParam || c.label === categoryParam
+          );
+          setActiveCategory(match ? match.id : 'all');
+        } else {
+          setActiveCategory('all');
+        }
+        const normalized = normalizeBrandFilter(brandParam);
+        setActiveBrand(
+          normalized ? productBrandToPhoneFilter(normalized) : 'all'
+        );
+        setCustomSubcategory(null);
+      }
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -334,7 +354,7 @@ export default function App() {
       window.removeEventListener('popstate', syncRoute);
       window.removeEventListener('hashchange', syncRoute);
     };
-  }, []);
+  }, [categories]);
 
   // Storefront Filter States (initialized from URL query params when present)
   const [activeCategory, setActiveCategory] = useState<CategoryId>(() => {

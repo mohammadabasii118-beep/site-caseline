@@ -27,6 +27,7 @@ export const STORE_CATEGORIES: CategoryDefinition[] = [
     label: 'شارژر و کابل',
     subcategories: ['آیفون', 'سامسونگ', 'شیائومی', 'عمومی'],
   },
+  { id: 'accessory', label: 'آویز و اکسسوری', subcategories: [] },
 ];
 
 export const PHONE_BRAND_FILTERS: { id: PhoneBrandFilter; label: string }[] = [

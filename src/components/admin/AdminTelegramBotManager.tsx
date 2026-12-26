@@ -5,8 +5,10 @@ import {
   BellRing,
   Bot,
   CheckCircle2,
+  Database,
   Eye,
   EyeOff,
+  Handshake,
   Loader2,
   Radio,
   RefreshCw,
@@ -280,6 +282,10 @@ export function AdminTelegramBotManager({
   const [useDirectConnection, setUseDirectConnection] = useState(false);
   const [adminChatId, setAdminChatId] = useState('');
   const [notifyNewOrders, setNotifyNewOrders] = useState(false);
+  const [notifyPartnerRequests, setNotifyPartnerRequests] = useState(false);
+  const [autoBackupEnabled, setAutoBackupEnabled] = useState(false);
+  const [autoBackupHour, setAutoBackupHour] = useState(3);
+  const [lastBackupDate, setLastBackupDate] = useState<string | null>(null);
 
   // Live state from backend
   const [status, setStatus] = useState<TelegramLiveStatus>({
@@ -307,7 +313,12 @@ export function AdminTelegramBotManager({
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isSendingTestOrder, setIsSendingTestOrder] = useState(false);
+  const [isSendingBackup, setIsSendingBackup] = useState(false);
   const [testNotifyFeedback, setTestNotifyFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [backupFeedback, setBackupFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
@@ -337,6 +348,14 @@ export function AdminTelegramBotManager({
         setUseDirectConnection(Boolean(data.config.useDirectConnection));
         setAdminChatId(data.config.adminChatId || '');
         setNotifyNewOrders(Boolean(data.config.notifyNewOrders));
+        setNotifyPartnerRequests(Boolean(data.config.notifyPartnerRequests));
+        setAutoBackupEnabled(Boolean(data.config.autoBackupEnabled));
+        setAutoBackupHour(
+          typeof data.config.autoBackupHour === 'number'
+            ? data.config.autoBackupHour
+            : 3
+        );
+        setLastBackupDate(data.config.lastBackupDate || null);
       }
       setStatus(data.status);
       setLogs(data.logs || []);
@@ -396,6 +415,9 @@ export function AdminTelegramBotManager({
         useDirectConnection,
         adminChatId: adminChatId.trim(),
         notifyNewOrders,
+        notifyPartnerRequests,
+        autoBackupEnabled,
+        autoBackupHour,
       });
       setBotToken(data.config.botToken || '');
       setChannelId(data.config.channelId || '');
@@ -405,6 +427,14 @@ export function AdminTelegramBotManager({
       setUseDirectConnection(Boolean(data.config.useDirectConnection));
       setAdminChatId(data.config.adminChatId || '');
       setNotifyNewOrders(Boolean(data.config.notifyNewOrders));
+      setNotifyPartnerRequests(Boolean(data.config.notifyPartnerRequests));
+      setAutoBackupEnabled(Boolean(data.config.autoBackupEnabled));
+      setAutoBackupHour(
+        typeof data.config.autoBackupHour === 'number'
+          ? data.config.autoBackupHour
+          : 3
+      );
+      setLastBackupDate(data.config.lastBackupDate || null);
       setStatus(data.status);
       setLogs(data.logs || []);
       setFeedback({
@@ -484,6 +514,37 @@ export function AdminTelegramBotManager({
       });
     } finally {
       setIsSendingTestOrder(false);
+    }
+  };
+
+  const handleSendManualBackup = async () => {
+    setBackupFeedback(null);
+    setIsSendingBackup(true);
+    try {
+      const res = await adminApi.sendTelegramBackup({
+        botToken: botToken.trim(),
+        adminChatId: adminChatId.trim(),
+        proxyUrl: proxyUrl.trim(),
+        useDirectConnection,
+      });
+      setLogs(res.logs || []);
+      if (res.lastBackupDate) {
+        setLastBackupDate(res.lastBackupDate);
+      }
+      setBackupFeedback({
+        type: res.ok ? 'success' : 'error',
+        text: res.message,
+      });
+    } catch (err) {
+      setBackupFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'ارسال فایل بکاپ به تلگرام ناموفق بود.',
+      });
+    } finally {
+      setIsSendingBackup(false);
     }
   };
 
@@ -1022,6 +1083,136 @@ export function AdminTelegramBotManager({
             <span>{testNotifyFeedback.text}</span>
           </div>
         )}
+
+        {/* Partner Request Alert & Database Backup Controls */}
+        <div className="pt-4 border-t border-slate-100 space-y-4">
+          {/* Partner Request Notification Toggle */}
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <Handshake className="w-4 h-4 text-blue-600" />
+                <h4 className="text-sm font-bold text-slate-900">
+                  اطلاع‌رسانی درخواست همکاری جدید در تلگرام
+                </h4>
+              </div>
+              <p className="text-xs text-slate-500">
+                با ثبت هر درخواست همکاری از صفحه حساب کاربری، مشخصات فروشگاه و
+                موبایل کاربر به تلگرام مدیر ارسال می‌شود.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notifyPartnerRequests}
+              onClick={() => setNotifyPartnerRequests((prev) => !prev)}
+              className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 cursor-pointer ${
+                notifyPartnerRequests ? 'bg-blue-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                  notifyPartnerRequests ? '-translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Daily Auto Backup Toggle + Hour Selector + Manual Backup Button */}
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Database className="w-4 h-4 text-blue-600" />
+                  <h4 className="text-sm font-bold text-slate-900">
+                    بکاپ خودکار روزانه دیتابیس به تلگرام
+                  </h4>
+                </div>
+                <p className="text-xs text-slate-500">
+                  هر روز در ساعت انتخاب‌شده (به وقت تهران)، نسخه کامل فایل
+                  دیتابیس به‌صورت خودکار به تلگرام مدیر ارسال می‌شود.
+                  {lastBackupDate && (
+                    <span className="mr-1.5 text-emerald-700 font-medium tabular-nums">
+                      (آخرین ارسال: {lastBackupDate})
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoBackupEnabled}
+                onClick={() => setAutoBackupEnabled((prev) => !prev)}
+                className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 cursor-pointer ${
+                  autoBackupEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    autoBackupEnabled ? '-translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="space-y-1 sm:w-56">
+                <label
+                  htmlFor="tg-auto-backup-hour"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  ساعت ارسال خودکار (تهران)
+                </label>
+                <select
+                  id="tg-auto-backup-hour"
+                  value={autoBackupHour}
+                  onChange={(e) => setAutoBackupHour(Number(e.target.value))}
+                  disabled={!autoBackupEnabled}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none text-xs sm:text-sm text-slate-800 disabled:opacity-50 cursor-pointer"
+                >
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      ساعت {toPersianDigits(String(h).padStart(2, '0'))}:۰۰
+                      {h === 3 ? ' (پیشنهادی)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleSendManualBackup()}
+                disabled={isSendingBackup || isSaving}
+                className="h-10 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {isSendingBackup ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                ) : (
+                  <Database className="w-4 h-4 text-blue-600" />
+                )}
+                <span>ارسال بکاپ دستی به تلگرام</span>
+              </button>
+            </div>
+
+            {backupFeedback && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 ${
+                  backupFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}
+              >
+                {backupFeedback.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{backupFeedback.text}</span>
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Action Buttons */}
