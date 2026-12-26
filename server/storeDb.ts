@@ -39,6 +39,7 @@ import type {
   OrderPaymentInfo,
   OrderShippingInfo,
   OrderStatus,
+  PartnerSettings,
   PaymentMethodId,
   Product,
   ProductReview,
@@ -50,8 +51,14 @@ import type {
   TelegramActivityLog,
   TelegramBotConfig,
   UserAccount,
+  UserRole,
 } from '../src/types/store.ts';
-import { getModelUnitPrice, getVariantStockKey } from '../src/utils/productHelpers.ts';
+import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
+  getModelUnitPrice,
+  getVariantStockKey,
+} from '../src/utils/productHelpers.ts';
 
 const scrypt = promisify(scryptCb);
 
@@ -82,9 +89,14 @@ export interface ServerDatabaseSchema {
   gatewayConfigs: GatewayConfigsMap;
   reviews: ProductReview[];
   stockAlerts: StockAlert[];
+  partnerSettings: PartnerSettings;
   telegramBot: TelegramBotConfig;
   telegramLogs: TelegramActivityLog[];
 }
+
+export const DEFAULT_PARTNER_SETTINGS: PartnerSettings = {
+  minOrderAmount: 0,
+};
 
 export const DEFAULT_TELEGRAM_BOT_CONFIG: TelegramBotConfig = {
   botToken: '',
@@ -99,6 +111,14 @@ export const DEFAULT_TELEGRAM_BOT_CONFIG: TelegramBotConfig = {
 };
 
 export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
+
+export interface AdminUserRecord extends PublicUser {
+  role: UserRole;
+  partnerDiscount: number;
+  isBlocked: boolean;
+  ordersCount: number;
+  totalSpent: number;
+}
 
 export const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.resolve(DATA_DIR, 'caseline-db.json');
@@ -305,9 +325,27 @@ export function sanitizeExternalLink(raw: unknown): string {
   return '';
 }
 
+export function normalizeUserRole(raw: unknown): UserRole {
+  if (raw === 'admin' || raw === 'partner') return raw;
+  return 'user';
+}
+
 export function sanitizePublicUser(user: UserAccount): PublicUser {
   const { passwordHash: _h, passwordSalt: _s, ...rest } = user;
-  return rest;
+  const role = normalizeUserRole(rest.role);
+  const partnerDiscount =
+    role === 'partner' &&
+    typeof rest.partnerDiscount === 'number' &&
+    Number.isFinite(rest.partnerDiscount) &&
+    rest.partnerDiscount > 0
+      ? Math.min(90, Math.round(rest.partnerDiscount * 100) / 100)
+      : 0;
+  return {
+    ...rest,
+    role,
+    partnerDiscount,
+    isBlocked: Boolean(rest.isBlocked),
+  };
 }
 
 export async function hashSecret(
@@ -359,6 +397,7 @@ function createInitialDb(): ServerDatabaseSchema {
     gatewayConfigs: structuredClone(DEFAULT_GATEWAY_CONFIGS),
     reviews: [],
     stockAlerts: [],
+    partnerSettings: { ...DEFAULT_PARTNER_SETTINGS },
     telegramBot: { ...DEFAULT_TELEGRAM_BOT_CONFIG },
     telegramLogs: [],
   };
@@ -438,6 +477,16 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
           : base.gatewayConfigs,
       reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
       stockAlerts: Array.isArray(parsed.stockAlerts) ? parsed.stockAlerts : [],
+      partnerSettings:
+        parsed.partnerSettings &&
+        typeof parsed.partnerSettings === 'object' &&
+        typeof parsed.partnerSettings.minOrderAmount === 'number' &&
+        Number.isFinite(parsed.partnerSettings.minOrderAmount) &&
+        parsed.partnerSettings.minOrderAmount >= 0
+          ? {
+              minOrderAmount: Math.round(parsed.partnerSettings.minOrderAmount),
+            }
+          : { ...DEFAULT_PARTNER_SETTINGS },
       telegramBot:
         parsed.telegramBot && typeof parsed.telegramBot === 'object'
           ? {
@@ -532,7 +581,29 @@ export function getPublicStoreSnapshot(db: ServerDatabaseSchema) {
     shippingSettings: db.shippingSettings,
     heroBanner: db.heroBanner,
     approvedReviews: db.reviews.filter((r) => r.status === 'approved'),
+    partnerSettings: db.partnerSettings ?? { ...DEFAULT_PARTNER_SETTINGS },
   };
+}
+
+export function getAdminUsersWithStats(db: ServerDatabaseSchema): AdminUserRecord[] {
+  return db.users.map((u) => {
+    const pub = sanitizePublicUser(u);
+    const userOrders = db.orders.filter(
+      (o) => o.userId === u.id || o.customer.mobile === u.mobile
+    );
+    const totalSpent = userOrders.reduce(
+      (sum, o) => sum + (Number(o.totalAmount) || 0),
+      0
+    );
+    return {
+      ...pub,
+      role: pub.role ?? 'user',
+      partnerDiscount: pub.partnerDiscount ?? 0,
+      isBlocked: Boolean(pub.isBlocked),
+      ordersCount: userOrders.length,
+      totalSpent,
+    };
+  });
 }
 
 export function getAdminStateSnapshot(db: ServerDatabaseSchema) {
@@ -543,7 +614,8 @@ export function getAdminStateSnapshot(db: ServerDatabaseSchema) {
     discountCodes: db.discountCodes,
     gatewayConfigs: db.gatewayConfigs,
     usersCount: db.users.length,
-    users: db.users.map(sanitizePublicUser),
+    users: getAdminUsersWithStats(db),
+    partnerSettings: db.partnerSettings ?? { ...DEFAULT_PARTNER_SETTINGS },
   };
 }
 
@@ -821,6 +893,15 @@ export function createAuthoritativeOrder(
     return { error: 'در حال حاضر هیچ روش ارسالی فعال نیست.' };
   }
 
+  const orderUser = input.userId
+    ? db.users.find((u) => u.id === input.userId)
+    : undefined;
+  if (orderUser?.isBlocked) {
+    return {
+      error: 'حساب کاربری شما مسدود شده است و امکان ثبت سفارش وجود ندارد.',
+    };
+  }
+
   const itemSnapshots: OrderItemSnapshot[] = [];
   const fallbackDeductions = new Map<string, number>();
   const variantDeductions = new Map<string, Map<string, number>>();
@@ -886,6 +967,30 @@ export function createAuthoritativeOrder(
 
   if (itemSnapshots.length === 0) {
     return { error: 'هیچ کالای معتبری در سبد خرید نیست.' };
+  }
+
+  const retailSubtotal = itemSnapshots.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  // Authoritative server-side partner discount recalculation (compatible with dual pricing)
+  const partnerPct = getActivePartnerDiscount(orderUser);
+  const minPartnerOrder = Math.max(
+    0,
+    Math.round(Number(db.partnerSettings?.minOrderAmount) || 0)
+  );
+  let appliedPartnerPct = 0;
+  let partnerDiscountAmount = 0;
+
+  if (partnerPct > 0 && retailSubtotal >= minPartnerOrder) {
+    appliedPartnerPct = partnerPct;
+    for (const snap of itemSnapshots) {
+      const retailUnit = snap.unitPrice;
+      const partnerUnit = applyPartnerDiscount(retailUnit, partnerPct);
+      snap.unitPrice = partnerUnit;
+      partnerDiscountAmount += (retailUnit - partnerUnit) * snap.quantity;
+    }
   }
 
   const subtotal = itemSnapshots.reduce(
@@ -979,6 +1084,12 @@ export function createAuthoritativeOrder(
     subtotal,
     discountCode: appliedRule ? appliedRule.code : null,
     discountAmount,
+    ...(appliedPartnerPct > 0
+      ? {
+          partnerDiscountPercent: appliedPartnerPct,
+          partnerDiscountAmount,
+        }
+      : {}),
     totalAmount,
     payment: paymentInfo,
     shipping: shippingInfo,

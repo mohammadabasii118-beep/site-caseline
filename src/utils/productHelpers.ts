@@ -190,3 +190,33 @@ export function isNumericModelList(product: Product): boolean {
   );
 }
 
+/**
+ * Returns the normalized active partner discount percent (0 if not a partner or invalid).
+ */
+export function getActivePartnerDiscount(
+  user?: { role?: string; partnerDiscount?: number; isBlocked?: boolean } | null
+): number {
+  if (!user || user.isBlocked || user.role !== 'partner') return 0;
+  const pct = Number(user.partnerDiscount);
+  if (!Number.isFinite(pct) || pct <= 0) return 0;
+  return Math.min(90, Math.round(pct * 100) / 100);
+}
+
+/**
+ * Applies a partner discount percentage to a retail unit price.
+ * Identical calculation used on both storefront display and authoritative backend order creation.
+ */
+export function applyPartnerDiscount(
+  retailPrice: number,
+  discountPercent: number
+): number {
+  if (!Number.isFinite(retailPrice) || retailPrice <= 0) return 0;
+  if (!Number.isFinite(discountPercent) || discountPercent <= 0) {
+    return Math.round(retailPrice);
+  }
+  const clamped = Math.min(90, Math.max(0, discountPercent));
+  const discounted = Math.round(retailPrice * (1 - clamped / 100));
+  return Math.max(0, discounted);
+}
+
+

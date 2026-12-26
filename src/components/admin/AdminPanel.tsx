@@ -25,6 +25,7 @@ import {
   Tag,
   Trash2,
   Truck,
+  Users,
   X,
   Check,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ import type {
   HeroBannerSettings,
   Order,
   OrderStatus,
+  PartnerSettings,
   PaymentMethodId,
   Product,
   ProductReview,
@@ -50,7 +52,7 @@ import type {
   StoreBackupPayload,
 } from '../../types/store';
 import { exportOrdersToCsv } from '../../utils/exportHelpers';
-import { adminApi } from '../../utils/api';
+import { adminApi, type AdminUserRecord } from '../../utils/api';
 import {
   formatPriceToman,
   toEnglishDigits,
@@ -66,6 +68,7 @@ import { AdminReviewsAlertsManager } from './AdminReviewsAlertsManager';
 import { AdminShippingManager } from './AdminShippingManager';
 import { AdminStoreTools } from './AdminStoreTools';
 import { AdminTelegramBotManager } from './AdminTelegramBotManager';
+import { AdminUsersManager } from './AdminUsersManager';
 import { InvoicePrintModal } from './InvoicePrintModal';
 
 type AdminTab =
@@ -73,6 +76,7 @@ type AdminTab =
   | 'products'
   | 'menu'
   | 'orders'
+  | 'users'
   | 'coupons'
   | 'shipping'
   | 'feedback'
@@ -95,6 +99,11 @@ interface AdminPanelProps {
   products: Product[];
   categories: CategoryDefinition[];
   orders: Order[];
+  users: AdminUserRecord[];
+  partnerSettings: PartnerSettings;
+  isSuperAdmin?: boolean;
+  onUsersUpdated: (users: AdminUserRecord[]) => void;
+  onPartnerSettingsUpdated: (settings: PartnerSettings) => void;
   isAuthenticated: boolean;
   onAuthenticated: () => Promise<void> | void;
   onLogout: () => void;
@@ -145,6 +154,11 @@ export function AdminPanel({
   products,
   categories,
   orders,
+  users,
+  partnerSettings,
+  isSuperAdmin = false,
+  onUsersUpdated,
+  onPartnerSettingsUpdated,
   isAuthenticated,
   onAuthenticated,
   onLogout,
@@ -597,6 +611,7 @@ export function AdminPanel({
     { id: 'products', label: 'مدیریت محصولات', Icon: Package },
     { id: 'menu', label: 'منو و زیرمجموعه‌ها', Icon: FolderTree },
     { id: 'orders', label: 'مدیریت سفارش‌ها', Icon: ClipboardList },
+    { id: 'users', label: 'کاربران و همکاران', Icon: Users },
     { id: 'coupons', label: 'کدهای تخفیف', Icon: Tag },
     { id: 'shipping', label: 'روش‌های ارسال', Icon: Truck },
     { id: 'feedback', label: 'نظرات و خبرم کن', Icon: MessageSquare },
@@ -682,6 +697,21 @@ export function AdminPanel({
                       {toPersianDigits(orders.length)}
                     </span>
                   )}
+                  {id === 'users' &&
+                    (() => {
+                      const pending = users.filter(
+                        (u) => u.partnerRequest?.status === 'pending'
+                      ).length;
+                      return pending > 0 ? (
+                        <span className="mr-auto px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold tabular-nums">
+                          {toPersianDigits(pending)}
+                        </span>
+                      ) : users.length > 0 ? (
+                        <span className="mr-auto text-xs tabular-nums text-slate-400">
+                          {toPersianDigits(users.length)}
+                        </span>
+                      ) : null;
+                    })()}
                   {id === 'gateways' && (
                     <span className="mr-auto text-[11px] tabular-nums text-slate-400">
                       {toPersianDigits(enabledPaymentIds.length)}/
@@ -1556,6 +1586,16 @@ export function AdminPanel({
               <AdminTelegramBotManager onRefreshStoreProducts={onAuthenticated} />
             )}
 
+            {/* TAB: USERS & PARTNERS */}
+            {activeTab === 'users' && (
+              <AdminUsersManager
+                users={users}
+                partnerSettings={partnerSettings}
+                onUsersUpdated={onUsersUpdated}
+                onPartnerSettingsUpdated={onPartnerSettingsUpdated}
+              />
+            )}
+
             {/* TAB 4: SETTINGS */}
             {activeTab === 'settings' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1568,7 +1608,9 @@ export function AdminPanel({
                       تغییر رمز عبور پنل مدیریت
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {adminConfig.source === 'env'
+                      {!isSuperAdmin
+                        ? 'تغییر رمز اصلی پنل مدیریت فقط برای سوپرادمین فعال است.'
+                        : adminConfig.source === 'env'
                         ? 'رمز عبور روی فایل تنظیمات سرور (.env) قرار دارد و از همان‌جا تغییر می‌کند.'
                         : 'رمز عبور جدید به‌صورت رمزگذاری‌شده روی سرور ذخیره می‌شود.'}
                     </p>

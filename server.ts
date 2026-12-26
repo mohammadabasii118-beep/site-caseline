@@ -30,6 +30,7 @@ import {
   externalizeImagesInDb,
   externalizeProductImages,
   getAdminStateSnapshot,
+  getAdminUsersWithStats,
   getBackupPayload,
   getPublicStoreSnapshot,
   hashSecret,
@@ -38,6 +39,7 @@ import {
   isValidReviewStatus,
   loadDb,
   mutateDb,
+  normalizeUserRole,
   sanitizeDiscountRule,
   sanitizeFooterSettings,
   sanitizeGatewayConfig,
@@ -250,21 +252,35 @@ function getValidSession(req: Request): SessionRecord | null {
   return null;
 }
 
-function getValidAdminAuth(req: Request): { ok: boolean; viaCookie: boolean } {
+interface AdminAuthCheck {
+  ok: boolean;
+  viaCookie: boolean;
+  isSuperAdmin: boolean;
+  userId?: string;
+}
+
+async function getValidAdminAuthAsync(req: Request): Promise<AdminAuthCheck> {
   const bearer = getValidSession(req);
   if (bearer && bearer.role === 'admin') {
-    return { ok: true, viaCookie: false };
+    return { ok: true, viaCookie: false, isSuperAdmin: true };
+  }
+  if (bearer && bearer.role === 'user' && bearer.userId) {
+    const db = await loadDb();
+    const user = db.users.find((u) => u.id === bearer.userId);
+    if (user && user.role === 'admin' && !user.isBlocked) {
+      return { ok: true, viaCookie: false, isSuperAdmin: false, userId: user.id };
+    }
   }
   const cookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
   if (cookieToken) {
     const hashed = hashSessionToken(cookieToken);
     const exp = persistedAdminSessionHashes.get(hashed);
     if (exp && exp > Date.now()) {
-      return { ok: true, viaCookie: true };
+      return { ok: true, viaCookie: true, isSuperAdmin: true };
     }
     persistedAdminSessionHashes.delete(hashed);
   }
-  return { ok: false, viaCookie: false };
+  return { ok: false, viaCookie: false, isSuperAdmin: false };
 }
 
 function revokeSession(req: Request): void {
@@ -399,8 +415,17 @@ function getAdminConfigState(db: ServerDatabaseSchema): {
   return { configured: false, source: 'none' };
 }
 
-function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  const auth = getValidAdminAuth(req);
+interface AuthedAdminRequest extends Request {
+  isSuperAdmin?: boolean;
+  adminUserId?: string;
+}
+
+async function requireAdmin(
+  req: AuthedAdminRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const auth = await getValidAdminAuthAsync(req);
   if (!auth.ok) {
     res.status(401).json({ error: 'دسترسی غیرمجاز. لطفاً دوباره وارد پنل مدیریت شوید.' });
     return;
@@ -414,6 +439,8 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void {
     res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
     return;
   }
+  req.isSuperAdmin = auth.isSuperAdmin;
+  req.adminUserId = auth.userId;
   next();
 }
 
@@ -421,14 +448,26 @@ interface AuthedUserRequest extends Request {
   userId?: string;
 }
 
-function requireUser(
+async function requireUser(
   req: AuthedUserRequest,
   res: Response,
   next: NextFunction
-): void {
+): Promise<void> {
   const session = getValidSession(req);
   if (!session || session.role !== 'user' || !session.userId) {
     res.status(401).json({ error: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' });
+    return;
+  }
+  const db = await loadDb();
+  const user = db.users.find((u) => u.id === session.userId);
+  if (!user) {
+    revokeSession(req);
+    res.status(401).json({ error: 'حساب کاربری پیدا نشد.' });
+    return;
+  }
+  if (user.isBlocked) {
+    revokeSession(req);
+    res.status(403).json({ error: 'حساب کاربری شما توسط مدیریت مسدود شده است.' });
     return;
   }
   req.userId = session.userId;
@@ -783,6 +822,12 @@ app.post('/api/auth/login', async (req, res) => {
     res.status(401).json({ error: 'شماره موبایل یا رمز عبور اشتباه است.' });
     return;
   }
+  if (user.isBlocked) {
+    res.status(403).json({
+      error: 'حساب کاربری شما توسط مدیریت مسدود شده است. لطفاً با پشتیبانی تماس بگیرید.',
+    });
+    return;
+  }
   const token = createSession('user', user.id);
   res.json({ user: sanitizePublicUser(user), token });
 });
@@ -860,6 +905,61 @@ app.post('/api/auth/password', requireUser, async (req: AuthedUserRequest, res) 
   res.json({ ok: true });
 });
 
+app.post(
+  '/api/auth/partner-request',
+  requireUser,
+  async (req: AuthedUserRequest, res) => {
+    const shopName =
+      typeof req.body?.shopName === 'string'
+        ? req.body.shopName.trim().slice(0, 120)
+        : '';
+    const city =
+      typeof req.body?.city === 'string'
+        ? req.body.city.trim().slice(0, 80)
+        : '';
+    const description =
+      typeof req.body?.description === 'string'
+        ? req.body.description.trim().slice(0, 600)
+        : '';
+
+    if (shopName.length < 2) {
+      res.status(400).json({ error: 'لطفاً نام فروشگاه یا مجموعه را وارد کنید.' });
+      return;
+    }
+    if (city.length < 2) {
+      res.status(400).json({ error: 'لطفاً نام شهر خود را وارد کنید.' });
+      return;
+    }
+
+    const result = await mutateDb((db) => {
+      const user = db.users.find((u) => u.id === req.userId);
+      if (!user) return { error: 'حساب کاربری پیدا نشد.' as const };
+      if (user.role === 'partner') {
+        return { error: 'حساب شما هم‌اکنون دارای نقش همکار است.' as const };
+      }
+      if (user.partnerRequest?.status === 'pending') {
+        return {
+          error: 'درخواست همکاری شما قبلاً ثبت شده و در انتظار تایید مدیریت است.' as const,
+        };
+      }
+      user.partnerRequest = {
+        shopName,
+        city,
+        description: description || undefined,
+        status: 'pending',
+        requestedAt: new Date().toISOString(),
+      };
+      return { user: sanitizePublicUser(user) };
+    });
+
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ user: result.user });
+  }
+);
+
 // ========================
 // Admin Auth & Management API
 // ========================
@@ -869,9 +969,9 @@ app.get('/api/admin/status', async (_req, res) => {
   res.json(getAdminConfigState(db));
 });
 
-app.get('/api/admin/session', (req, res) => {
-  const auth = getValidAdminAuth(req);
-  res.json({ authenticated: auth.ok });
+app.get('/api/admin/session', async (req, res) => {
+  const auth = await getValidAdminAuthAsync(req);
+  res.json({ authenticated: auth.ok, isSuperAdmin: auth.isSuperAdmin });
 });
 
 app.post('/api/admin/setup', async (req, res) => {
@@ -976,14 +1076,23 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/admin/password', requireAdmin, async (req, res) => {
-  if (getEnvAdminPassword()) {
-    res.status(400).json({
-      error:
-        'رمز عبور روی فایل محیطی سرور (.env) تنظیم شده است. برای تغییر آن مقدار ADMIN_PASSWORD را در سرور ویرایش کنید.',
-    });
-    return;
-  }
+app.post(
+  '/api/admin/password',
+  requireAdmin,
+  async (req: AuthedAdminRequest, res) => {
+    if (!req.isSuperAdmin) {
+      res.status(403).json({
+        error: 'تغییر رمز اصلی پنل مدیریت فقط توسط سوپرادمین امکان‌پذیر است.',
+      });
+      return;
+    }
+    if (getEnvAdminPassword()) {
+      res.status(400).json({
+        error:
+          'رمز عبور روی فایل محیطی سرور (.env) تنظیم شده است. برای تغییر آن مقدار ADMIN_PASSWORD را در سرور ویرایش کنید.',
+      });
+      return;
+    }
   const currentPassword =
     typeof req.body?.currentPassword === 'string'
       ? req.body.currentPassword.trim()
@@ -1024,19 +1133,193 @@ app.post('/api/admin/password', requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/state', requireAdmin, async (_req, res) => {
+app.get(
+  '/api/admin/state',
+  requireAdmin,
+  async (req: AuthedAdminRequest, res) => {
+    const db = await loadDb();
+    res.json({
+      ...getAdminStateSnapshot(db),
+      products: db.products,
+      categories: db.categories,
+      enabledPaymentIds: db.enabledPaymentIds,
+      cardToCardInfo: db.cardToCardInfo,
+      footerSettings: db.footerSettings,
+      shippingSettings: db.shippingSettings,
+      heroBanner: db.heroBanner,
+      adminConfig: getAdminConfigState(db),
+      isSuperAdmin: Boolean(req.isSuperAdmin),
+    });
+  }
+);
+
+// ========================
+// Admin Users, Roles & Partner Sales API
+// ========================
+
+app.get('/api/admin/users', requireAdmin, async (_req, res) => {
   const db = await loadDb();
   res.json({
-    ...getAdminStateSnapshot(db),
-    products: db.products,
-    categories: db.categories,
-    enabledPaymentIds: db.enabledPaymentIds,
-    cardToCardInfo: db.cardToCardInfo,
-    footerSettings: db.footerSettings,
-    shippingSettings: db.shippingSettings,
-    heroBanner: db.heroBanner,
-    adminConfig: getAdminConfigState(db),
+    users: getAdminUsersWithStats(db),
+    partnerSettings: db.partnerSettings,
   });
+});
+
+app.put(
+  '/api/admin/users/:id',
+  requireAdmin,
+  async (req: AuthedAdminRequest, res) => {
+    const targetId = req.params.id;
+    const rawRole = req.body?.role;
+    const hasRole = rawRole !== undefined;
+    const hasDiscount = req.body?.partnerDiscount !== undefined;
+    const hasBlocked = typeof req.body?.isBlocked === 'boolean';
+
+    if (hasRole && rawRole !== 'user' && rawRole !== 'partner' && rawRole !== 'admin') {
+      res.status(400).json({ error: 'نقش کاربری نامعتبر است.' });
+      return;
+    }
+
+    if (
+      !req.isSuperAdmin &&
+      req.adminUserId === targetId &&
+      ((hasBlocked && req.body.isBlocked) || (hasRole && rawRole !== 'admin'))
+    ) {
+      res.status(400).json({
+        error: 'نمی‌توانید دسترسی ادمین یا وضعیت فعال حساب خودتان را حذف کنید.',
+      });
+      return;
+    }
+
+    let parsedDiscount: number | undefined;
+    if (hasDiscount) {
+      const d = Number(req.body.partnerDiscount);
+      if (!Number.isFinite(d) || d < 0 || d > 90) {
+        res.status(400).json({
+          error: 'درصد تخفیف همکاری باید عددی بین ۰ تا ۹۰ باشد.',
+        });
+        return;
+      }
+      parsedDiscount = Math.round(d * 100) / 100;
+    }
+
+    const result = await mutateDb((db) => {
+      const user = db.users.find((u) => u.id === targetId);
+      if (!user) return null;
+
+      if (hasRole) {
+        user.role = normalizeUserRole(rawRole);
+        if (user.role !== 'partner') {
+          user.partnerDiscount = 0;
+        } else if (user.partnerRequest?.status === 'pending') {
+          user.partnerRequest.status = 'approved';
+          user.partnerRequest.reviewedAt = new Date().toISOString();
+        }
+      }
+      if (hasDiscount && (user.role === 'partner' || rawRole === 'partner')) {
+        user.partnerDiscount = parsedDiscount;
+      }
+      if (hasBlocked) {
+        user.isBlocked = Boolean(req.body.isBlocked);
+      }
+
+      return {
+        users: getAdminUsersWithStats(db),
+        updatedUser: sanitizePublicUser(user),
+      };
+    });
+
+    if (!result) {
+      res.status(404).json({ error: 'کاربر مورد نظر پیدا نشد.' });
+      return;
+    }
+
+    // Revoke active user sessions immediately when blocked
+    if (hasBlocked && req.body.isBlocked) {
+      for (const [token, session] of sessions.entries()) {
+        if (session.userId === targetId) {
+          sessions.delete(token);
+        }
+      }
+    }
+
+    res.json(result);
+  }
+);
+
+app.post(
+  '/api/admin/users/:id/partner-request',
+  requireAdmin,
+  async (req: AuthedAdminRequest, res) => {
+    const targetId = req.params.id;
+    const action = req.body?.action;
+    if (action !== 'approve' && action !== 'reject') {
+      res.status(400).json({ error: 'عملیات نامعتبر است.' });
+      return;
+    }
+    const adminNote =
+      typeof req.body?.adminNote === 'string'
+        ? req.body.adminNote.trim().slice(0, 400)
+        : '';
+
+    let discount = 0;
+    if (action === 'approve') {
+      const rawDiscount = Number(req.body?.partnerDiscount);
+      if (!Number.isFinite(rawDiscount) || rawDiscount < 0 || rawDiscount > 90) {
+        res.status(400).json({
+          error: 'درصد تخفیف همکاری باید عددی بین ۰ تا ۹۰ باشد.',
+        });
+        return;
+      }
+      discount = Math.round(rawDiscount * 100) / 100;
+    }
+
+    const result = await mutateDb((db) => {
+      const user = db.users.find((u) => u.id === targetId);
+      if (!user) return { notFound: true as const };
+      if (!user.partnerRequest) {
+        return { error: 'این کاربر درخواست همکاری ثبت‌شده‌ای ندارد.' as const };
+      }
+      if (action === 'approve') {
+        user.role = 'partner';
+        user.partnerDiscount = discount;
+        user.partnerRequest.status = 'approved';
+        user.partnerRequest.reviewedAt = new Date().toISOString();
+        user.partnerRequest.adminNote = adminNote || undefined;
+      } else {
+        user.partnerRequest.status = 'rejected';
+        user.partnerRequest.reviewedAt = new Date().toISOString();
+        user.partnerRequest.adminNote = adminNote || undefined;
+      }
+      return { users: getAdminUsersWithStats(db) };
+    });
+
+    if ('notFound' in result) {
+      res.status(404).json({ error: 'کاربر پیدا نشد.' });
+      return;
+    }
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  }
+);
+
+app.put('/api/admin/partner-settings', requireAdmin, async (req, res) => {
+  const rawMin = Number(req.body?.minOrderAmount);
+  if (!Number.isFinite(rawMin) || rawMin < 0 || rawMin > 10_000_000_000) {
+    res.status(400).json({
+      error: 'حداقل مبلغ سبد خرید همکاری معتبر نیست.',
+    });
+    return;
+  }
+  const minOrderAmount = Math.round(rawMin);
+  const partnerSettings = await mutateDb((db) => {
+    db.partnerSettings = { minOrderAmount };
+    return db.partnerSettings;
+  });
+  res.json({ partnerSettings });
 });
 
 app.post('/api/admin/products', requireAdmin, async (req, res) => {

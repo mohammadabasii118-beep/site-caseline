@@ -32,6 +32,7 @@ import type {
   Order,
   OrderPaymentInfo,
   OrderShippingInfo,
+  PartnerSettings,
   PaymentMethodId,
   Product,
   ShippingMethodId,
@@ -45,6 +46,8 @@ import {
 } from '../utils/format';
 import { compressImageToBase64 } from '../utils/imageCompress';
 import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
   getEffectiveStock,
   getModelUnitPrice,
 } from '../utils/productHelpers';
@@ -61,6 +64,7 @@ interface CartDrawerProps {
   cardToCardInfo: CardToCardSettings;
   discountCodes: DiscountRule[];
   shippingSettings: ShippingSettings;
+  partnerSettings?: PartnerSettings;
   currentUser?: PublicUserAccount | null;
   initialStep?: 'cart' | 'checkout';
   onInitialStepConsumed?: () => void;
@@ -102,6 +106,7 @@ export function CartDrawer({
   cardToCardInfo,
   discountCodes,
   shippingSettings,
+  partnerSettings = { minOrderAmount: 0 },
   currentUser = null,
   initialStep = 'cart',
   onInitialStepConsumed,
@@ -275,11 +280,35 @@ export function CartDrawer({
       Boolean(entry)
     );
 
-  const subtotal = enrichedItems.reduce(
+  const retailSubtotal = enrichedItems.reduce(
     (sum, { item, product }) =>
       sum + getModelUnitPrice(product, item.selectedModel) * item.quantity,
     0
   );
+  const partnerPct = getActivePartnerDiscount(currentUser);
+  const minPartnerOrder = Math.max(0, Number(partnerSettings?.minOrderAmount) || 0);
+  const isPartnerEligible = partnerPct > 0 && retailSubtotal >= minPartnerOrder;
+  const remainingForPartner =
+    partnerPct > 0 && minPartnerOrder > 0
+      ? Math.max(0, minPartnerOrder - retailSubtotal)
+      : 0;
+
+  const subtotal = isPartnerEligible
+    ? enrichedItems.reduce(
+        (sum, { item, product }) =>
+          sum +
+          applyPartnerDiscount(
+            getModelUnitPrice(product, item.selectedModel),
+            partnerPct
+          ) *
+            item.quantity,
+        0
+      )
+    : retailSubtotal;
+  const partnerSavings = isPartnerEligible
+    ? Math.max(0, retailSubtotal - subtotal)
+    : 0;
+
   const discountAmount = calculateDiscountAmount(subtotal, appliedDiscount);
   const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
 
@@ -719,12 +748,31 @@ export function CartDrawer({
                                 </button>
                               </div>
 
-                              <p className="text-sm font-bold text-blue-950 tabular-nums whitespace-nowrap">
-                                {formatPriceToman(
-                                  getModelUnitPrice(product, item.selectedModel) *
+                              {(() => {
+                                const retailUnit = getModelUnitPrice(
+                                  product,
+                                  item.selectedModel
+                                );
+                                const lineRetail = retailUnit * item.quantity;
+                                const linePartner = isPartnerEligible
+                                  ? applyPartnerDiscount(retailUnit, partnerPct) *
                                     item.quantity
-                                )}
-                              </p>
+                                  : lineRetail;
+                                return isPartnerEligible ? (
+                                  <div className="text-left leading-tight">
+                                    <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
+                                      {formatPriceToman(lineRetail)}
+                                    </p>
+                                    <p className="text-sm font-bold text-blue-700 tabular-nums whitespace-nowrap">
+                                      {formatPriceToman(linePartner)}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <p className="text-sm font-bold text-blue-950 tabular-nums whitespace-nowrap">
+                                    {formatPriceToman(lineRetail)}
+                                  </p>
+                                );
+                              })()}
                             </div>
                           </div>
                         </li>
@@ -815,12 +863,30 @@ export function CartDrawer({
             {enrichedItems.length > 0 && (
               <div className="p-5 border-t border-slate-200 bg-slate-50/80 space-y-3 shrink-0">
                 <div className="space-y-1.5 text-sm">
+                  {partnerPct > 0 && remainingForPartner > 0 && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 leading-relaxed mb-1">
+                      برای فعال شدن قیمت همکاری ({toPersianDigits(partnerPct)}٪ تخفیف)، حداقل مبلغ سبد خرید باید{' '}
+                      <strong>{formatPriceToman(minPartnerOrder)}</strong> باشد (
+                      <strong className="tabular-nums">
+                        {formatPriceToman(remainingForPartner)}
+                      </strong>{' '}
+                      دیگر باقی مانده).
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-slate-600">
                     <span>جمع کالاها</span>
                     <span className="tabular-nums font-medium text-slate-900">
-                      {formatPriceToman(subtotal)}
+                      {formatPriceToman(retailSubtotal)}
                     </span>
                   </div>
+                  {isPartnerEligible && partnerSavings > 0 && (
+                    <div className="flex items-center justify-between text-blue-700">
+                      <span>تخفیف همکاری ({toPersianDigits(partnerPct)}٪)</span>
+                      <span className="tabular-nums font-semibold">
+                        − {formatPriceToman(partnerSavings)}
+                      </span>
+                    </div>
+                  )}
                   {appliedDiscount && discountAmount > 0 && (
                     <div className="flex items-center justify-between text-emerald-700">
                       <span>تخفیف ({appliedDiscount.code})</span>
@@ -1193,6 +1259,14 @@ export function CartDrawer({
                     {toPersianDigits(totalUnits)} عدد
                   </span>
                 </div>
+                {isPartnerEligible && partnerSavings > 0 && (
+                  <div className="flex items-center justify-between text-blue-700">
+                    <span>تخفیف همکاری ({toPersianDigits(partnerPct)}٪)</span>
+                    <span className="tabular-nums font-semibold">
+                      − {formatPriceToman(partnerSavings)}
+                    </span>
+                  </div>
+                )}
                 {appliedDiscount && discountAmount > 0 && (
                   <div className="flex items-center justify-between text-emerald-700">
                     <span>تخفیف ({appliedDiscount.code})</span>

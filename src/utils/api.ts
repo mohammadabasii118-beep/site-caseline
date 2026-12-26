@@ -10,6 +10,8 @@ import type {
   HeroBannerSettings,
   Order,
   OrderStatus,
+  PartnerRequest,
+  PartnerSettings,
   PaymentMethodId,
   Product,
   ProductReview,
@@ -24,15 +26,28 @@ import type {
   TelegramBotConfig,
   TelegramDiagnosticsResult,
   TelegramLiveStatus,
+  UserRole,
 } from '../types/store';
 
 export interface PublicUserAccount {
   id: string;
   fullName: string;
   mobile: string;
+  role?: UserRole;
+  partnerDiscount?: number;
+  isBlocked?: boolean;
+  partnerRequest?: PartnerRequest;
   defaultAddress?: string;
   defaultPostalCode?: string;
   createdAt: string;
+}
+
+export interface AdminUserRecord extends PublicUserAccount {
+  role: UserRole;
+  partnerDiscount: number;
+  isBlocked: boolean;
+  ordersCount: number;
+  totalSpent: number;
 }
 
 export interface PublicStoreSnapshot {
@@ -44,6 +59,7 @@ export interface PublicStoreSnapshot {
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   approvedReviews: ProductReview[];
+  partnerSettings: PartnerSettings;
 }
 
 export interface AdminStatusResponse {
@@ -65,7 +81,10 @@ export interface AdminStateSnapshot {
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   usersCount: number;
+  users: AdminUserRecord[];
+  partnerSettings: PartnerSettings;
   adminConfig: AdminStatusResponse;
+  isSuperAdmin?: boolean;
 }
 
 // Keep session tokens strictly in JS memory (never in localStorage/sessionStorage)
@@ -98,8 +117,8 @@ async function apiRequest<T>(
     ...((options.headers as Record<string, string>) || {}),
   };
 
-  if (authRole === 'admin' && adminToken) {
-    headers.Authorization = `Bearer ${adminToken}`;
+  if (authRole === 'admin' && (adminToken || userToken)) {
+    headers.Authorization = `Bearer ${adminToken || userToken}`;
   } else if (authRole === 'user' && userToken) {
     headers.Authorization = `Bearer ${userToken}`;
   }
@@ -279,6 +298,18 @@ export const authApi = {
       'user'
     );
   },
+
+  submitPartnerRequest(payload: {
+    shopName: string;
+    city: string;
+    description?: string;
+  }): Promise<{ user: PublicUserAccount }> {
+    return apiRequest(
+      '/api/auth/partner-request',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'user'
+    );
+  },
 };
 
 export const adminApi = {
@@ -286,8 +317,8 @@ export const adminApi = {
     return apiRequest('/api/admin/status');
   },
 
-  checkSession(): Promise<{ authenticated: boolean }> {
-    return apiRequest('/api/admin/session');
+  checkSession(): Promise<{ authenticated: boolean; isSuperAdmin?: boolean }> {
+    return apiRequest('/api/admin/session', {}, 'admin');
   },
 
   async setup(password: string): Promise<{ ok: boolean; token: string; source: 'db' }> {
@@ -336,6 +367,53 @@ export const adminApi = {
 
   getState(): Promise<AdminStateSnapshot> {
     return apiRequest('/api/admin/state', {}, 'admin');
+  },
+
+  getUsers(): Promise<{
+    users: AdminUserRecord[];
+    partnerSettings: PartnerSettings;
+  }> {
+    return apiRequest('/api/admin/users', {}, 'admin');
+  },
+
+  updateUser(
+    userId: string,
+    payload: {
+      role?: UserRole;
+      partnerDiscount?: number;
+      isBlocked?: boolean;
+    }
+  ): Promise<{ users: AdminUserRecord[]; updatedUser: PublicUserAccount }> {
+    return apiRequest(
+      `/api/admin/users/${encodeURIComponent(userId)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      'admin'
+    );
+  },
+
+  reviewPartnerRequest(
+    userId: string,
+    payload: {
+      action: 'approve' | 'reject';
+      partnerDiscount?: number;
+      adminNote?: string;
+    }
+  ): Promise<{ users: AdminUserRecord[] }> {
+    return apiRequest(
+      `/api/admin/users/${encodeURIComponent(userId)}/partner-request`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      'admin'
+    );
+  },
+
+  savePartnerSettings(
+    minOrderAmount: number
+  ): Promise<{ partnerSettings: PartnerSettings }> {
+    return apiRequest(
+      '/api/admin/partner-settings',
+      { method: 'PUT', body: JSON.stringify({ minOrderAmount }) },
+      'admin'
+    );
   },
 
   saveProduct(product: Product): Promise<{ product: Product; products: Product[] }> {

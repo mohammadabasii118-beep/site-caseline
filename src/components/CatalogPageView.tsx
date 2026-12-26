@@ -15,8 +15,11 @@ import type {
   ProductColor,
   SortOption,
 } from '../types/store';
+import type { PublicUserAccount } from '../utils/api';
 import { formatPriceToman } from '../utils/format';
 import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
   getDisplayCardPrice,
   getEffectiveStock,
 } from '../utils/productHelpers';
@@ -39,6 +42,7 @@ interface CatalogPageViewProps {
   hasActiveFilters: boolean;
   onResetFilters: () => void;
   wishlistIds: string[];
+  currentUser?: PublicUserAccount | null;
   onToggleWishlist: (productId: string) => void;
   onOpenProduct: (product: Product) => void;
   onQuickAddToCart: (
@@ -71,10 +75,12 @@ export function CatalogPageView({
   hasActiveFilters,
   onResetFilters,
   wishlistIds,
+  currentUser = null,
   onToggleWishlist,
   onOpenProduct,
   onQuickAddToCart,
 }: CatalogPageViewProps) {
+  const partnerPct = getActivePartnerDiscount(currentUser);
   const [openMenu, setOpenMenu] = useState<'sort' | 'price' | 'category' | null>(
     null
   );
@@ -424,14 +430,41 @@ export function CatalogPageView({
                       <h2 className="text-[13px] font-medium text-slate-700 truncate text-right">
                         {product.name}
                       </h2>
-                      <p className="text-sm font-bold text-slate-900 tabular-nums text-left">
-                        {(() => {
-                          const p = getDisplayCardPrice(product);
-                          return p.isRange
-                            ? `از ${formatPriceToman(p.amount)}`
-                            : formatPriceToman(p.amount);
-                        })()}
-                      </p>
+                      {(() => {
+                        const p = getDisplayCardPrice(product);
+                        if (partnerPct > 0) {
+                          const partnerAmt = applyPartnerDiscount(
+                            p.amount,
+                            partnerPct
+                          );
+                          return (
+                            <div className="text-left leading-tight space-y-0.5">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                                  همکاری
+                                </span>
+                                <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                                  {p.isRange
+                                    ? `از ${formatPriceToman(p.amount)}`
+                                    : formatPriceToman(p.amount)}
+                                </span>
+                              </div>
+                              <p className="text-sm font-bold text-blue-700 tabular-nums">
+                                {p.isRange
+                                  ? `از ${formatPriceToman(partnerAmt)}`
+                                  : formatPriceToman(partnerAmt)}
+                              </p>
+                            </div>
+                          );
+                        }
+                        return (
+                          <p className="text-sm font-bold text-slate-900 tabular-nums text-left">
+                            {p.isRange
+                              ? `از ${formatPriceToman(p.amount)}`
+                              : formatPriceToman(p.amount)}
+                          </p>
+                        );
+                      })()}
                     </div>
                   </div>
 

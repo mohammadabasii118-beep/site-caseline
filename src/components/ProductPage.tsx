@@ -33,6 +33,8 @@ import {
   toPersianDigits,
 } from '../utils/format';
 import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
   getBundleSuggestions,
   getEffectiveStock,
   getModelUnitPrice,
@@ -245,6 +247,11 @@ export function ProductPage({
   const isAlertAlreadySubmitted = alertSubmittedKey === variantKey;
 
   const effectivePrice = getModelUnitPrice(product, selectedModel);
+  const partnerPct = getActivePartnerDiscount(currentUser);
+  const partnerUnitPrice =
+    partnerPct > 0
+      ? applyPartnerDiscount(effectivePrice, partnerPct)
+      : effectivePrice;
   const isDualPriced = hasDualPricing(product);
   const isNumericGrid = isNumericModelList(product);
   const availableBrandTabs = (
@@ -263,7 +270,7 @@ export function ProductPage({
   const hasInstallment = enabledPaymentIds.some(
     (id) => id === 'snapppay' || id === 'torobpay' || id === 'digipay'
   );
-  const { otherInstallment } = calculateInstallmentSplit(effectivePrice, 4);
+  const { otherInstallment } = calculateInstallmentSplit(partnerUnitPrice, 4);
 
   const bundleSuggestions = getBundleSuggestions(product, allProducts, 2);
 
@@ -527,28 +534,65 @@ export function ProductPage({
                 {product.description}
               </p>
 
-              <div className="pt-2 space-y-1">
-                {discountPct !== null && product.originalPrice && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-slate-400 line-through tabular-nums">
-                      {formatPriceToman(product.originalPrice)}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-bold tabular-nums">
-                      {toPersianDigits(discountPct)}٪
-                    </span>
-                  </div>
+              <div className="pt-2 space-y-1.5">
+                {partnerPct > 0 ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-bold">
+                        قیمت همکاری ({toPersianDigits(partnerPct)}٪ تخفیف)
+                      </span>
+                      <span className="text-sm text-slate-400 line-through tabular-nums">
+                        {formatPriceToman(effectivePrice)}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-2xl sm:text-[26px] font-bold tabular-nums ${
+                        isOutOfStock ? 'text-slate-400' : 'text-blue-700'
+                      }`}
+                    >
+                      {formatPriceToman(partnerUnitPrice)}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    {discountPct !== null && product.originalPrice && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-slate-400 line-through tabular-nums">
+                          {formatPriceToman(product.originalPrice)}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-bold tabular-nums">
+                          {toPersianDigits(discountPct)}٪
+                        </span>
+                      </div>
+                    )}
+                    <p
+                      className={`text-2xl sm:text-[26px] font-bold tabular-nums ${
+                        isOutOfStock ? 'text-slate-400' : 'text-blue-900'
+                      }`}
+                    >
+                      {formatPriceToman(effectivePrice)}
+                    </p>
+                  </>
                 )}
-                <p
-                  className={`text-2xl sm:text-[26px] font-bold tabular-nums ${
-                    isOutOfStock ? 'text-slate-400' : 'text-blue-900'
-                  }`}
-                >
-                  {formatPriceToman(effectivePrice)}
-                </p>
                 {isDualPriced && (
                   <p className="text-[11px] text-slate-500">
-                    آیفون: {formatPriceToman(product.iphonePrice!)} · اندروید:{' '}
-                    {formatPriceToman(product.androidPrice!)}
+                    {partnerPct > 0 ? (
+                      <>
+                        آیفون همکاری:{' '}
+                        {formatPriceToman(
+                          applyPartnerDiscount(product.iphonePrice!, partnerPct)
+                        )}{' '}
+                        · اندروید همکاری:{' '}
+                        {formatPriceToman(
+                          applyPartnerDiscount(product.androidPrice!, partnerPct)
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        آیفون: {formatPriceToman(product.iphonePrice!)} · اندروید:{' '}
+                        {formatPriceToman(product.androidPrice!)}
+                      </>
+                    )}
                   </p>
                 )}
                 {hasInstallment && !isOutOfStock && (
@@ -1225,6 +1269,7 @@ export function ProductPage({
                 key={item.id}
                 product={item}
                 selectedColor={getActiveColor(item)}
+                partnerDiscountPercent={partnerPct}
                 isWishlisted={wishlistIds.includes(item.id)}
                 onToggleWishlist={onToggleWishlist}
                 onSelectColor={(color) => onSelectCardColor(item.id, color)}

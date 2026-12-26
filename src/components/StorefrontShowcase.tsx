@@ -14,8 +14,13 @@ import {
 } from 'lucide-react';
 import type { FooterSettings, Product, ProductReview } from '../types/store';
 import { sanitizeExternalUrl } from '../data/footerInfo';
+import type { PublicUserAccount } from '../utils/api';
 import { formatPriceToman, toPersianDigits } from '../utils/format';
-import { getDisplayCardPrice } from '../utils/productHelpers';
+import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
+  getDisplayCardPrice,
+} from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 function useDragScroll() {
@@ -180,6 +185,7 @@ export function QuickHighlightsBar({
 interface MinimalProductCardProps {
   product: Product;
   isWishlisted: boolean;
+  partnerDiscountPercent?: number;
   onToggleWishlist: (id: string) => void;
   onOpenProduct: (product: Product) => void;
   bordered?: boolean;
@@ -189,6 +195,7 @@ interface MinimalProductCardProps {
 function MinimalProductCard({
   product,
   isWishlisted,
+  partnerDiscountPercent = 0,
   onToggleWishlist,
   onOpenProduct,
   bordered = true,
@@ -267,14 +274,41 @@ function MinimalProductCard({
         <h3 className="text-xs sm:text-[13px] font-medium text-slate-700 truncate text-right">
           {product.name}
         </h3>
-        <p className="mt-auto text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
-          {(() => {
-            const p = getDisplayCardPrice(product);
-            return p.isRange
-              ? `از ${formatPriceToman(p.amount)}`
-              : formatPriceToman(p.amount);
-          })()}
-        </p>
+        {(() => {
+          const p = getDisplayCardPrice(product);
+          if (partnerDiscountPercent > 0) {
+            const partnerAmt = applyPartnerDiscount(
+              p.amount,
+              partnerDiscountPercent
+            );
+            return (
+              <div className="mt-auto text-left leading-tight space-y-0.5">
+                <div className="flex items-center justify-end gap-1">
+                  <span className="text-[9px] font-semibold text-blue-700 bg-blue-50 px-1 py-0.5 rounded">
+                    همکاری
+                  </span>
+                  <span className="text-[10px] text-slate-400 line-through tabular-nums">
+                    {p.isRange
+                      ? `از ${formatPriceToman(p.amount)}`
+                      : formatPriceToman(p.amount)}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-[13px] font-bold text-blue-700 tabular-nums">
+                  {p.isRange
+                    ? `از ${formatPriceToman(partnerAmt)}`
+                    : formatPriceToman(partnerAmt)}
+                </p>
+              </div>
+            );
+          }
+          return (
+            <p className="mt-auto text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
+              {p.isRange
+                ? `از ${formatPriceToman(p.amount)}`
+                : formatPriceToman(p.amount)}
+            </p>
+          );
+        })()}
       </div>
     </article>
   );
@@ -283,6 +317,7 @@ function MinimalProductCard({
 interface NewArrivalsSectionProps {
   products: Product[];
   wishlistIds: string[];
+  currentUser?: PublicUserAccount | null;
   onToggleWishlist: (id: string) => void;
   onOpenProduct: (product: Product) => void;
 }
@@ -290,10 +325,12 @@ interface NewArrivalsSectionProps {
 export function NewArrivalsSection({
   products,
   wishlistIds,
+  currentUser = null,
   onToggleWishlist,
   onOpenProduct,
 }: NewArrivalsSectionProps) {
   const drag = useDragScroll();
+  const partnerPct = getActivePartnerDiscount(currentUser);
   const newest = [...products]
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .slice(0, 10);
@@ -325,6 +362,7 @@ export function NewArrivalsSection({
               <MinimalProductCard
                 product={product}
                 isWishlisted={wishlistIds.includes(product.id)}
+                partnerDiscountPercent={partnerPct}
                 onToggleWishlist={onToggleWishlist}
                 onOpenProduct={onOpenProduct}
                 bordered
@@ -360,6 +398,7 @@ export function NewArrivalsSection({
 interface MostViewedSectionProps {
   products: Product[];
   wishlistIds: string[];
+  currentUser?: PublicUserAccount | null;
   onToggleWishlist: (id: string) => void;
   onOpenProduct: (product: Product) => void;
 }
@@ -367,10 +406,12 @@ interface MostViewedSectionProps {
 export function MostViewedSection({
   products,
   wishlistIds,
+  currentUser = null,
   onToggleWishlist,
   onOpenProduct,
 }: MostViewedSectionProps) {
   const drag = useDragScroll();
+  const partnerPct = getActivePartnerDiscount(currentUser);
   const items = products.slice(0, 10);
   if (items.length === 0) return null;
 
@@ -403,6 +444,7 @@ export function MostViewedSection({
               <MinimalProductCard
                 product={product}
                 isWishlisted={wishlistIds.includes(product.id)}
+                partnerDiscountPercent={partnerPct}
                 onToggleWishlist={onToggleWishlist}
                 onOpenProduct={onOpenProduct}
                 bordered={false}
@@ -498,13 +540,16 @@ export function FeaturedGalleryStrip({
 
 interface BestSellersCompactBandProps {
   products: Product[];
+  currentUser?: PublicUserAccount | null;
   onOpenProduct: (product: Product) => void;
 }
 
 export function BestSellersCompactBand({
   products,
+  currentUser = null,
   onOpenProduct,
 }: BestSellersCompactBandProps) {
+  const partnerPct = getActivePartnerDiscount(currentUser);
   const list = products.filter((p) => p.stock > 0).slice(0, 12);
   if (list.length === 0) return null;
 
@@ -538,14 +583,41 @@ export function BestSellersCompactBand({
                 <p className="text-[13px] font-medium text-slate-700 truncate">
                   {product.name}
                 </p>
-                <p className="text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
-                  {(() => {
-                    const p = getDisplayCardPrice(product);
-                    return p.isRange
-                      ? `از ${formatPriceToman(p.amount)}`
-                      : formatPriceToman(p.amount);
-                  })()}
-                </p>
+                {(() => {
+                  const p = getDisplayCardPrice(product);
+                  if (partnerPct > 0) {
+                    const partnerAmt = applyPartnerDiscount(
+                      p.amount,
+                      partnerPct
+                    );
+                    return (
+                      <div className="text-left leading-tight space-y-0.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                            همکاری
+                          </span>
+                          <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                            {p.isRange
+                              ? `از ${formatPriceToman(p.amount)}`
+                              : formatPriceToman(p.amount)}
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-[13px] font-bold text-blue-700 tabular-nums">
+                          {p.isRange
+                            ? `از ${formatPriceToman(partnerAmt)}`
+                            : formatPriceToman(partnerAmt)}
+                        </p>
+                      </div>
+                    );
+                  }
+                  return (
+                    <p className="text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums text-left">
+                      {p.isRange
+                        ? `از ${formatPriceToman(p.amount)}`
+                        : formatPriceToman(p.amount)}
+                    </p>
+                  );
+                })()}
               </div>
             </button>
           ))}

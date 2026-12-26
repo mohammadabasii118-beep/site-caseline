@@ -185,12 +185,34 @@ export interface FooterSettings {
   copyrightText: string;
 }
 
+export type UserRole = 'user' | 'partner' | 'admin';
+
+export type PartnerRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PartnerRequest {
+  shopName: string;
+  city: string;
+  description?: string;
+  status: PartnerRequestStatus;
+  requestedAt: string;
+  reviewedAt?: string;
+  adminNote?: string;
+}
+
+export interface PartnerSettings {
+  minOrderAmount: number;
+}
+
 export interface UserAccount {
   id: string;
   fullName: string;
   mobile: string;
   passwordHash: string;
   passwordSalt: string;
+  role?: UserRole;
+  partnerDiscount?: number;
+  isBlocked?: boolean;
+  partnerRequest?: PartnerRequest;
   defaultAddress?: string;
   defaultPostalCode?: string;
   createdAt: string;
@@ -219,6 +241,8 @@ export interface Order {
   subtotal: number;
   discountCode: string | null;
   discountAmount: number;
+  partnerDiscountPercent?: number;
+  partnerDiscountAmount?: number;
   totalAmount: number;
   payment?: OrderPaymentInfo;
   shipping?: OrderShippingInfo;

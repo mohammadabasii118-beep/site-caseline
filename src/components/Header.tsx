@@ -14,6 +14,7 @@ import {
 import type { CategoryDefinition, CategoryId } from '../types/store';
 import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
+import { getActivePartnerDiscount } from '../utils/productHelpers';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
@@ -122,9 +123,16 @@ export function Header({
     }, 80);
   };
 
+  const partnerPct = getActivePartnerDiscount(currentUser);
+
   return (
     <>
       <header className="sticky top-0 z-30 bg-white border-b border-slate-100 md:border-b-0">
+        {partnerPct > 0 && (
+          <div className="bg-blue-600 text-white text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
+            حساب همکاری فعال | {toPersianDigits(partnerPct)}٪ تخفیف روی تمامی محصولات
+          </div>
+        )}
         {/* Desktop Row 1 / Mobile Clean Centered Brand */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-center md:justify-between gap-4">
           <div className="flex items-center gap-5 md:flex-1 min-w-0">

@@ -58,6 +58,7 @@ import type {
   OrderPaymentInfo,
   OrderShippingInfo,
   OrderStatus,
+  PartnerSettings,
   PaymentMethodId,
   PhoneBrandFilter,
   Product,
@@ -73,6 +74,7 @@ import {
   adminApi,
   authApi,
   storeApi,
+  type AdminUserRecord,
   type PublicUserAccount,
 } from './utils/api';
 import { parsePriceInput } from './utils/format';
@@ -171,13 +173,18 @@ export default function App() {
   const [heroBanner, setHeroBanner] =
     useState<HeroBannerSettings>(DEFAULT_HERO_BANNER);
   const [approvedReviews, setApprovedReviews] = useState<ProductReview[]>([]);
+  const [partnerSettings, setPartnerSettings] = useState<PartnerSettings>({
+    minOrderAmount: 0,
+  });
 
   // Admin-only server state (loaded only after Bearer auth)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [adminOrders, setAdminOrders] = useState<Order[]>([]);
   const [adminReviews, setAdminReviews] = useState<ProductReview[]>([]);
   const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
   const [discountCodes, setDiscountCodes] = useState<DiscountRule[]>([]);
+  const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
 
   // Customer session state (Bearer token stays strictly in JS memory)
   const [currentUser, setCurrentUser] = useState<PublicUserAccount | null>(null);
@@ -211,6 +218,7 @@ export default function App() {
       setShippingSettings(data.shippingSettings);
       setHeroBanner(data.heroBanner);
       setApprovedReviews(data.approvedReviews);
+      if (data.partnerSettings) setPartnerSettings(data.partnerSettings);
     } catch {
       // Keep current rendered data if temporarily offline
     }
@@ -230,6 +238,9 @@ export default function App() {
     setAdminReviews(state.reviews);
     setStockAlerts(state.stockAlerts);
     setDiscountCodes(state.discountCodes);
+    setAdminUsers(state.users || []);
+    if (state.partnerSettings) setPartnerSettings(state.partnerSettings);
+    setIsSuperAdmin(Boolean(state.isSuperAdmin));
     setApprovedReviews(state.reviews.filter((r) => r.status === 'approved'));
     setIsAdminAuthenticated(true);
   }, []);
@@ -1203,14 +1214,34 @@ export default function App() {
           products={products}
           categories={categories}
           orders={adminOrders}
+          users={adminUsers}
+          partnerSettings={partnerSettings}
+          isSuperAdmin={isSuperAdmin}
+          onUsersUpdated={(nextUsers) => {
+            setAdminUsers(nextUsers);
+            if (currentUser) {
+              const updatedSelf = nextUsers.find((u) => u.id === currentUser.id);
+              if (updatedSelf) {
+                const {
+                  ordersCount: _oc,
+                  totalSpent: _ts,
+                  ...pub
+                } = updatedSelf;
+                setCurrentUser(pub);
+              }
+            }
+          }}
+          onPartnerSettingsUpdated={(next) => setPartnerSettings(next)}
           isAuthenticated={isAdminAuthenticated}
           onAuthenticated={refreshAdminState}
           onLogout={() => {
             setIsAdminAuthenticated(false);
+            setIsSuperAdmin(false);
             setAdminOrders([]);
             setAdminReviews([]);
             setStockAlerts([]);
             setDiscountCodes([]);
+            setAdminUsers([]);
           }}
           onSaveProduct={handleSaveProduct}
           onDeleteProduct={handleDeleteProduct}
@@ -1476,10 +1507,22 @@ export default function App() {
                 await authApi.changePassword(newPassword);
                 setToastMessage('رمز عبور حساب کاربری تغییر کرد.');
               }}
+              onSubmitPartnerRequest={async (payload) => {
+                const res = await authApi.submitPartnerRequest(payload);
+                setCurrentUser(res.user);
+                setToastMessage('درخواست حساب همکاری با موفقیت ثبت شد.');
+              }}
+              onOpenAdmin={
+                currentUser.role === 'admin'
+                  ? () => navigate({ name: 'admin' })
+                  : undefined
+              }
               onLogout={() => {
                 void authApi.logout();
                 setCurrentUser(null);
                 setUserOrders([]);
+                setIsAdminAuthenticated(false);
+                setIsSuperAdmin(false);
                 setToastMessage('از حساب کاربری خارج شدید.');
                 navigate({ name: 'home' });
               }}
@@ -1523,6 +1566,7 @@ export default function App() {
             <NewArrivalsSection
               products={products}
               wishlistIds={wishlistIds}
+              currentUser={currentUser}
               onToggleWishlist={handleToggleWishlist}
               onOpenProduct={(target) =>
                 navigate({
@@ -1535,6 +1579,7 @@ export default function App() {
             <MostViewedSection
               products={products}
               wishlistIds={wishlistIds}
+              currentUser={currentUser}
               onToggleWishlist={handleToggleWishlist}
               onOpenProduct={(target) =>
                 navigate({
@@ -1557,6 +1602,7 @@ export default function App() {
 
             <BestSellersCompactBand
               products={products}
+              currentUser={currentUser}
               onOpenProduct={(target) =>
                 navigate({
                   name: 'product',
@@ -1589,6 +1635,7 @@ export default function App() {
             hasActiveFilters={hasActiveFilters}
             onResetFilters={handleResetFilters}
             wishlistIds={wishlistIds}
+            currentUser={currentUser}
             onToggleWishlist={handleToggleWishlist}
             onOpenProduct={(target) =>
               navigate({
@@ -1623,6 +1670,7 @@ export default function App() {
         cardToCardInfo={cardToCardInfo}
         discountCodes={[]}
         shippingSettings={shippingSettings}
+        partnerSettings={partnerSettings}
         currentUser={currentUser}
         initialStep={cartInitialStep}
         onInitialStepConsumed={() => setCartInitialStep('cart')}

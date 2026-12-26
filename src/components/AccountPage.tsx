@@ -3,8 +3,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ClipboardList,
+  Clock,
+  Handshake,
   Heart,
   LogOut,
+  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import type { Order, Product } from '../types/store';
@@ -14,6 +17,10 @@ import {
   toEnglishDigits,
   toPersianDigits,
 } from '../utils/format';
+import {
+  applyPartnerDiscount,
+  getActivePartnerDiscount,
+} from '../utils/productHelpers';
 import { ProductVisual } from './ProductVisual';
 
 interface AccountPageProps {
@@ -29,6 +36,12 @@ interface AccountPageProps {
     defaultPostalCode?: string;
   }) => Promise<void>;
   onChangePassword: (newPassword: string) => Promise<void>;
+  onSubmitPartnerRequest?: (payload: {
+    shopName: string;
+    city: string;
+    description?: string;
+  }) => Promise<void>;
+  onOpenAdmin?: () => void;
   onLogout: () => void;
   onOpenOrders: () => void;
   onBackHome: () => void;
@@ -43,10 +56,13 @@ export function AccountPage({
   onOpenProduct,
   onUpdateProfile,
   onChangePassword,
+  onSubmitPartnerRequest,
+  onOpenAdmin,
   onLogout,
   onOpenOrders,
   onBackHome,
 }: AccountPageProps) {
+  const partnerPct = getActivePartnerDiscount(user);
   const [fullName, setFullName] = useState(user.fullName);
   const [defaultAddress, setDefaultAddress] = useState(
     user.defaultAddress ?? ''
@@ -62,6 +78,17 @@ export function AccountPage({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordMsg, setPasswordMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const [shopName, setShopName] = useState(user.partnerRequest?.shopName ?? '');
+  const [shopCity, setShopCity] = useState(user.partnerRequest?.city ?? '');
+  const [shopDesc, setShopDesc] = useState(
+    user.partnerRequest?.description ?? ''
+  );
+  const [isSubmittingPartner, setIsSubmittingPartner] = useState(false);
+  const [partnerMsg, setPartnerMsg] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
@@ -170,24 +197,52 @@ export function AccountPage({
           <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <UserRound className="w-6 h-6" strokeWidth={1.8} />
           </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-              {user.fullName}
-            </h1>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                {user.fullName}
+              </h1>
+              {partnerPct > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold">
+                  <Handshake className="w-3.5 h-3.5" />
+                  <span>
+                    حساب همکاری فعال | {toPersianDigits(partnerPct)}٪ تخفیف
+                  </span>
+                </span>
+              )}
+              {user.role === 'admin' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>مدیر فروشگاه</span>
+                </span>
+              )}
+            </div>
             <p dir="ltr" className="text-xs sm:text-sm text-slate-500 tabular-nums text-right">
               {toPersianDigits(user.mobile)}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs sm:text-sm font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>خروج از حساب</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {user.role === 'admin' && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>ورود به پنل مدیریت</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs sm:text-sm font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>خروج از حساب</span>
+          </button>
+        </div>
       </div>
 
       {/* Quick Orders Summary Card */}
@@ -214,6 +269,162 @@ export function AccountPage({
           مشاهده سفارش‌ها
         </button>
       </div>
+
+      {/* Partner / Wholesale Request Section (for regular users) */}
+      {user.role !== 'partner' && user.role !== 'admin' && onSubmitPartnerRequest && (
+        <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Handshake className="w-5 h-5 text-blue-600" />
+            <h2 className="text-base font-bold text-slate-900">
+              درخواست حساب همکاری (خرید عمده)
+            </h2>
+          </div>
+
+          {user.partnerRequest?.status === 'pending' ? (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200/80 space-y-1.5 text-xs sm:text-sm text-amber-900">
+              <div className="flex items-center gap-2 font-bold">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>درخواست شما در انتظار تایید مدیریت است</span>
+              </div>
+              <p className="text-slate-700">
+                فروشگاه: <strong>{user.partnerRequest.shopName}</strong> · شهر:{' '}
+                <strong>{user.partnerRequest.city}</strong>
+              </p>
+              {user.partnerRequest.description && (
+                <p className="text-xs text-slate-600">
+                  {user.partnerRequest.description}
+                </p>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={async (e: FormEvent) => {
+                e.preventDefault();
+                if (shopName.trim().length < 2) {
+                  setPartnerMsg({
+                    type: 'error',
+                    text: 'لطفاً نام فروشگاه یا مجموعه خود را وارد کنید.',
+                  });
+                  return;
+                }
+                if (shopCity.trim().length < 2) {
+                  setPartnerMsg({
+                    type: 'error',
+                    text: 'لطفاً نام شهر را وارد کنید.',
+                  });
+                  return;
+                }
+                setIsSubmittingPartner(true);
+                setPartnerMsg(null);
+                try {
+                  await onSubmitPartnerRequest({
+                    shopName: shopName.trim(),
+                    city: shopCity.trim(),
+                    description: shopDesc.trim() || undefined,
+                  });
+                  setPartnerMsg({
+                    type: 'success',
+                    text: 'درخواست همکاری شما با موفقیت ثبت شد و پس از بررسی مدیر فعال می‌شود.',
+                  });
+                } catch (err) {
+                  setPartnerMsg({
+                    type: 'error',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'خطا در ثبت درخواست همکاری.',
+                  });
+                } finally {
+                  setIsSubmittingPartner(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              {user.partnerRequest?.status === 'rejected' && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                  درخواست قبلی شما تایید نشد. در صورت تمایل می‌توانید با اطلاعات جدید دوباره درخواست ثبت کنید.
+                </p>
+              )}
+              <p className="text-xs sm:text-sm text-slate-500">
+                اگر فروشگاه لوازم جانبی موبایل یا پخش عمده دارید، مشخصات خود را ثبت کنید تا پس از تایید، قیمت همکاری برای شما فعال شود.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="partner-shop-name"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    نام فروشگاه / مجموعه
+                  </label>
+                  <input
+                    id="partner-shop-name"
+                    type="text"
+                    value={shopName}
+                    onChange={(e) => setShopName(e.target.value)}
+                    placeholder="مثلاً موبایل آریا"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="partner-shop-city"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    شهر
+                  </label>
+                  <input
+                    id="partner-shop-city"
+                    type="text"
+                    value={shopCity}
+                    onChange={(e) => setShopCity(e.target.value)}
+                    placeholder="مثلاً تهران"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="partner-shop-desc"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  توضیحات کوتاه (اختیاری)
+                </label>
+                <textarea
+                  id="partner-shop-desc"
+                  rows={2}
+                  value={shopDesc}
+                  onChange={(e) => setShopDesc(e.target.value)}
+                  placeholder="آدرس یا نوع فعالیت فروشگاه و حجم خرید تقریبی"
+                  className="w-full p-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none resize-none"
+                />
+              </div>
+
+              {partnerMsg && (
+                <p
+                  className={`text-xs font-medium ${
+                    partnerMsg.type === 'success'
+                      ? 'text-emerald-700'
+                      : 'text-rose-600'
+                  }`}
+                >
+                  {partnerMsg.text}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmittingPartner}
+                className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+              >
+                {isSubmittingPartner ? 'در حال ثبت...' : 'ارسال درخواست همکاری'}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
 
       {/* Wishlist Section */}
       <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
@@ -261,9 +472,22 @@ export function AccountPage({
                   >
                     {item.name}
                   </button>
-                  <p className="text-xs font-bold text-blue-900 tabular-nums">
-                    {formatPriceToman(item.price)}
-                  </p>
+                  {partnerPct > 0 ? (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                        {formatPriceToman(item.price)}
+                      </span>
+                      <p className="text-xs font-bold text-blue-700 tabular-nums">
+                        {formatPriceToman(
+                          applyPartnerDiscount(item.price, partnerPct)
+                        )}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-blue-900 tabular-nums">
+                      {formatPriceToman(item.price)}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"

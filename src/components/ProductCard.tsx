@@ -6,6 +6,7 @@ import {
   toPersianDigits,
 } from '../utils/format';
 import {
+  applyPartnerDiscount,
   getDisplayCardPrice,
   getProductDiscountPercent,
 } from '../utils/productHelpers';
@@ -14,6 +15,7 @@ import { ProductVisual } from './ProductVisual';
 interface ProductCardProps {
   product: Product;
   selectedColor: ProductColor;
+  partnerDiscountPercent?: number;
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
   onSelectColor: (color: ProductColor) => void;
@@ -23,6 +25,7 @@ interface ProductCardProps {
 export function ProductCard({
   product,
   selectedColor,
+  partnerDiscountPercent = 0,
   isWishlisted = false,
   onToggleWishlist,
   onSelectColor,
@@ -31,6 +34,10 @@ export function ProductCard({
   const stockInfo = getStockLabel(product.stock);
   const discountPct = getProductDiscountPercent(product);
   const cardPrice = getDisplayCardPrice(product);
+  const hasPartnerPrice = partnerDiscountPercent > 0;
+  const partnerAmount = hasPartnerPrice
+    ? applyPartnerDiscount(cardPrice.amount, partnerDiscountPercent)
+    : cardPrice.amount;
   const stockColorClass =
     stockInfo.tone === 'out'
       ? 'text-slate-400'
@@ -157,18 +164,46 @@ export function ProductCard({
           </div>
 
           <div className="text-left leading-tight">
-            {discountPct !== null && product.originalPrice && (
-              <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
-                {formatPriceToman(product.originalPrice)}
-              </p>
+            {hasPartnerPrice ? (
+              <>
+                <div className="flex items-center justify-end gap-1.5">
+                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    همکاری
+                  </span>
+                  <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
+                    {cardPrice.isRange
+                      ? `از ${formatPriceToman(cardPrice.amount)}`
+                      : formatPriceToman(cardPrice.amount)}
+                  </p>
+                </div>
+                <p
+                  className={`text-sm sm:text-[15px] font-bold tabular-nums whitespace-nowrap ${
+                    product.stock <= 0 ? 'text-slate-400' : 'text-blue-700'
+                  }`}
+                >
+                  {cardPrice.isRange
+                    ? `از ${formatPriceToman(partnerAmount)}`
+                    : formatPriceToman(partnerAmount)}
+                </p>
+              </>
+            ) : (
+              <>
+                {discountPct !== null && product.originalPrice && (
+                  <p className="text-[11px] text-slate-400 line-through tabular-nums whitespace-nowrap">
+                    {formatPriceToman(product.originalPrice)}
+                  </p>
+                )}
+                <p
+                  className={`text-sm sm:text-[15px] font-bold tabular-nums whitespace-nowrap ${
+                    product.stock <= 0 ? 'text-slate-400' : 'text-blue-950'
+                  }`}
+                >
+                  {cardPrice.isRange
+                    ? `از ${formatPriceToman(cardPrice.amount)}`
+                    : formatPriceToman(cardPrice.amount)}
+                </p>
+              </>
             )}
-            <p
-              className={`text-sm sm:text-[15px] font-bold tabular-nums whitespace-nowrap ${
-                product.stock <= 0 ? 'text-slate-400' : 'text-blue-950'
-              }`}
-            >
-              {cardPrice.isRange ? `از ${formatPriceToman(cardPrice.amount)}` : formatPriceToman(cardPrice.amount)}
-            </p>
           </div>
         </div>
       </div>
