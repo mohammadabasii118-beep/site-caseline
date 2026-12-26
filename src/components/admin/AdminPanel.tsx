@@ -1600,7 +1600,7 @@ export function AdminPanel({
                                       : null;
                                     return (
                                       <li
-                                        key={`${item.productId}-${item.colorName}-${item.selectedModel}`}
+                                        key={`${item.productId}-${item.colorName}-${item.selectedModel}-${item.selectedDesign || ''}`}
                                         className="py-2.5 flex items-center justify-between gap-3"
                                       >
                                         <div className="flex items-center gap-3 min-w-0">
@@ -1661,19 +1661,35 @@ export function AdminPanel({
                                               <span className="font-medium text-slate-700 tabular-nums">
                                                 × {toPersianDigits(item.quantity)}
                                               </span>
-                                              <span aria-hidden="true">·</span>
-                                              <span className="inline-flex items-center gap-1">
-                                                <span
-                                                  className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
-                                                  style={{
-                                                    backgroundColor:
-                                                      item.colorHex || '#94A3B8',
-                                                  }}
-                                                />
-                                                <span>{item.colorName}</span>
-                                              </span>
-                                              <span aria-hidden="true">·</span>
-                                              <span>{item.selectedModel}</span>
+                                              {item.colorName && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span className="inline-flex items-center gap-1">
+                                                    <span
+                                                      className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
+                                                      style={{
+                                                        backgroundColor:
+                                                          item.colorHex || '#94A3B8',
+                                                      }}
+                                                    />
+                                                    <span>{item.colorName}</span>
+                                                  </span>
+                                                </>
+                                              )}
+                                              {item.selectedModel && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span>{item.selectedModel}</span>
+                                                </>
+                                              )}
+                                              {item.selectedDesign && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
+                                                    {item.selectedDesign}
+                                                  </span>
+                                                </>
+                                              )}
                                             </div>
                                           </div>
                                         </div>

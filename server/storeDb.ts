@@ -796,15 +796,36 @@ export function sanitizeProductInput(raw: unknown): Product | null {
         .map((c) => ({ name: c.name.trim(), hex: c.hex.trim() }))
     : [];
 
-  if (colors.length === 0) return null;
-
   const compatibleModels = Array.isArray(p.compatibleModels)
     ? p.compatibleModels
         .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
         .map((m) => m.trim())
-    : ['عمومی'];
+    : [];
 
-  if (compatibleModels.length === 0) compatibleModels.push('عمومی');
+  const designOptions = Array.isArray(p.designOptions)
+    ? p.designOptions
+        .filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+        .map((d) => d.trim().slice(0, 60))
+        .slice(0, 100)
+    : [];
+
+  const rawDesignCount =
+    typeof p.designCount === 'number' && Number.isFinite(p.designCount)
+      ? Math.floor(p.designCount)
+      : undefined;
+  const designCount =
+    rawDesignCount && rawDesignCount >= 2 && rawDesignCount <= 100
+      ? rawDesignCount
+      : designOptions.length >= 2
+      ? designOptions.length
+      : undefined;
+
+  const finalDesignOptions =
+    designOptions.length > 0
+      ? designOptions
+      : designCount
+      ? Array.from({ length: designCount }, (_, i) => `طرح ${i + 1}`)
+      : undefined;
 
   const safeImageUrl = sanitizeImageUrl(p.imageUrl);
   const safeGallery = Array.isArray(p.galleryImages)
@@ -966,6 +987,18 @@ export function sanitizeProductInput(raw: unknown): Product | null {
       p.telegramSourceMessageId.trim()
         ? p.telegramSourceMessageId.trim().slice(0, 80)
         : undefined,
+    telegramMessageId:
+      typeof p.telegramMessageId === 'number' &&
+      Number.isInteger(p.telegramMessageId) &&
+      p.telegramMessageId > 0
+        ? p.telegramMessageId
+        : undefined,
+    telegramChatId:
+      typeof p.telegramChatId === 'string' && p.telegramChatId.trim()
+        ? p.telegramChatId.trim().slice(0, 60)
+        : undefined,
+    designCount,
+    designOptions: finalDesignOptions,
   };
 }
 
@@ -975,6 +1008,7 @@ export interface CreateOrderInput {
     colorName: string;
     colorHex?: string;
     selectedModel: string;
+    selectedDesign?: string;
     quantity: number;
   }>;
   customer: CustomerInfo;
@@ -1095,12 +1129,27 @@ export function createAuthoritativeOrder(
     }
 
     const colorObj =
-      product.colors.find((c) => c.name === item.colorName) || product.colors[0];
-    const colorName = colorObj?.name || item.colorName || 'پیش‌فرض';
-    const colorHex = colorObj?.hex || '#2563EB';
-    const selectedModel = product.compatibleModels.includes(item.selectedModel)
-      ? item.selectedModel
-      : product.compatibleModels[0] || 'عمومی';
+      product.colors.length > 0
+        ? product.colors.find((c) => c.name === item.colorName) ||
+          product.colors[0]
+        : undefined;
+    const colorName = colorObj?.name ?? '';
+    const colorHex = colorObj?.hex ?? '#94A3B8';
+    const selectedModel =
+      product.compatibleModels.length > 0
+        ? product.compatibleModels.includes(item.selectedModel)
+          ? item.selectedModel
+          : product.compatibleModels[0]
+        : '';
+    const availableDesigns =
+      Array.isArray(product.designOptions) && product.designOptions.length > 0
+        ? product.designOptions
+        : undefined;
+    const selectedDesign = availableDesigns
+      ? item.selectedDesign && availableDesigns.includes(item.selectedDesign)
+        ? item.selectedDesign
+        : availableDesigns[0]
+      : undefined;
 
     const vKey = getVariantStockKey(colorName, selectedModel);
     const hasVariantOverride = Boolean(
@@ -1114,8 +1163,13 @@ export function createAuthoritativeOrder(
       const already = pMap.get(vKey) ?? 0;
       const available = Math.max(0, (product.variantStocks?.[vKey] ?? 0) - already);
       if (qty > available) {
+        const variantLabel = [colorName, selectedModel, selectedDesign]
+          .filter(Boolean)
+          .join(' · ');
         return {
-          error: `موجودی «${product.name}» (${colorName} · ${selectedModel}) کافی نیست.`,
+          error: variantLabel
+            ? `موجودی «${product.name}» (${variantLabel}) کافی نیست.`
+            : `موجودی «${product.name}» در انبار کافی نیست.`,
         };
       }
       pMap.set(vKey, already + qty);
@@ -1137,6 +1191,7 @@ export function createAuthoritativeOrder(
       colorName,
       colorHex,
       selectedModel,
+      ...(selectedDesign ? { selectedDesign } : {}),
       unitPrice: getModelUnitPrice(product, selectedModel),
       quantity: qty,
     });

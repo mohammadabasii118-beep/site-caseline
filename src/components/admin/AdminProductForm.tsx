@@ -368,10 +368,18 @@ export function AdminProductForm({
     if (cleanDesc.length < 6) {
       nextErrors.description = 'لطفاً توضیح کوتاهی برای محصول بنویسید.';
     }
-    if (colors.length === 0) {
+    const isTelegramProduct = Boolean(
+      initialProduct?.telegramSourceMessageId ||
+        initialProduct?.telegramMessageId
+    );
+    if (colors.length === 0 && !isTelegramProduct) {
       nextErrors.colors = 'حداقل یک رنگ برای محصول اضافه کنید.';
     }
-    if (compatibleModels.length === 0) {
+    if (
+      compatibleModels.length === 0 &&
+      !isTelegramProduct &&
+      !(initialProduct?.designOptions && initialProduct.designOptions.length > 0)
+    ) {
       nextErrors.models = 'حداقل یک مدل گوشی سازگار انتخاب یا اضافه کنید.';
     }
 
@@ -437,6 +445,8 @@ export function AdminProductForm({
         const n = Number.parseInt(toEnglishDigits(numericCountInput).trim(), 10);
         return Number.isFinite(n) && n >= 1 && n <= 100 ? n : undefined;
       })(),
+      designCount: initialProduct?.designCount,
+      designOptions: initialProduct?.designOptions,
       stock: parsedStock,
       variantStocks:
         Object.keys(variantStocks).length > 0 ? variantStocks : undefined,
@@ -458,6 +468,8 @@ export function AdminProductForm({
       slug: slug.trim() ? normalizeSlug(slug) || undefined : undefined,
       status: initialProduct?.status,
       telegramSourceMessageId: initialProduct?.telegramSourceMessageId,
+      telegramMessageId: initialProduct?.telegramMessageId,
+      telegramChatId: initialProduct?.telegramChatId,
     };
 
     onSave(productPayload);

@@ -527,27 +527,38 @@ export function OrdersPage({
                         اقلام سفارش
                       </p>
                       <ul className="divide-y divide-slate-200/60">
-                        {order.items.map((item) => (
-                          <li
-                            key={`${item.productId}-${item.colorName}-${item.selectedModel}`}
-                            className="py-2 flex items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium text-slate-900">
-                                {item.productName}{' '}
-                                <span className="text-slate-500 font-normal">
-                                  × {toPersianDigits(item.quantity)}
-                                </span>
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                {item.colorName} · {item.selectedModel}
-                              </p>
-                            </div>
-                            <span className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
-                              {formatPriceToman(item.unitPrice * item.quantity)}
-                            </span>
-                          </li>
-                        ))}
+                        {order.items.map((item) => {
+                          const variantText = [
+                            item.colorName,
+                            item.selectedModel,
+                            item.selectedDesign,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+                          return (
+                            <li
+                              key={`${item.productId}-${item.colorName}-${item.selectedModel}-${item.selectedDesign || ''}`}
+                              className="py-2 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-slate-900">
+                                  {item.productName}{' '}
+                                  <span className="text-slate-500 font-normal">
+                                    × {toPersianDigits(item.quantity)}
+                                  </span>
+                                </p>
+                                {variantText && (
+                                  <p className="text-xs text-slate-500">
+                                    {variantText}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                                {formatPriceToman(item.unitPrice * item.quantity)}
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
 

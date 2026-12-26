@@ -131,6 +131,8 @@ function isValidCartArray(value: unknown): value is CartItem[] {
         typeof item.productId === 'string' &&
         typeof item.colorName === 'string' &&
         typeof item.selectedModel === 'string' &&
+        (item.selectedDesign === undefined ||
+          typeof item.selectedDesign === 'string') &&
         typeof item.quantity === 'number' &&
         item.quantity > 0
     )
@@ -268,6 +270,25 @@ export default function App() {
 
   useEffect(() => {
     void refreshPublicStore();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshPublicStore();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshPublicStore();
+      }
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
   }, [refreshPublicStore]);
 
   useEffect(() => {
@@ -824,11 +845,19 @@ export default function App() {
     product: Product,
     color: ProductColor,
     selectedModel: string,
-    quantity: number
+    quantity: number,
+    selectedDesign?: string
   ) => {
-    const availableStock = getEffectiveStock(product, color.name, selectedModel);
+    const cleanColorName = color?.name ?? '';
+    const cleanColorHex = color?.hex ?? '#94A3B8';
+    const cleanDesign = selectedDesign?.trim() || undefined;
+    const availableStock = getEffectiveStock(
+      product,
+      cleanColorName,
+      selectedModel
+    );
     if (availableStock <= 0) {
-      setToastMessage('این رنگ/مدل در حال حاضر ناموجود است.');
+      setToastMessage('این محصول در حال حاضر ناموجود است.');
       return;
     }
 
@@ -836,17 +865,19 @@ export default function App() {
       const existingIndex = prev.findIndex(
         (item) =>
           item.productId === product.id &&
-          item.colorName === color.name &&
-          item.selectedModel === selectedModel
+          item.colorName === cleanColorName &&
+          item.selectedModel === selectedModel &&
+          (item.selectedDesign || '') === (cleanDesign || '')
       );
       if (existingIndex === -1) {
         return [
           ...prev,
           {
             productId: product.id,
-            colorName: color.name,
-            colorHex: color.hex,
+            colorName: cleanColorName,
+            colorHex: cleanColorHex,
             selectedModel,
+            ...(cleanDesign ? { selectedDesign: cleanDesign } : {}),
             quantity: Math.min(availableStock, quantity),
           },
         ];
@@ -861,8 +892,13 @@ export default function App() {
       );
     });
 
+    const variantLabel = [cleanColorName, selectedModel, cleanDesign]
+      .filter(Boolean)
+      .join(' · ');
     setToastMessage(
-      `«${product.name}» (${color.name} · ${selectedModel}) به سبد خرید اضافه شد.`
+      variantLabel
+        ? `«${product.name}» (${variantLabel}) به سبد خرید اضافه شد.`
+        : `«${product.name}» به سبد خرید اضافه شد.`
     );
   };
 
@@ -870,12 +906,14 @@ export default function App() {
     productId: string,
     colorName: string,
     selectedModel: string,
-    delta: number
+    delta: number,
+    selectedDesign?: string
   ) => {
     const product = products.find((p) => p.id === productId);
     const maxStock = product
       ? getEffectiveStock(product, colorName, selectedModel)
       : 99;
+    const designKey = selectedDesign || '';
 
     setCart((prev) =>
       prev
@@ -883,7 +921,8 @@ export default function App() {
           if (
             item.productId === productId &&
             item.colorName === colorName &&
-            item.selectedModel === selectedModel
+            item.selectedModel === selectedModel &&
+            (item.selectedDesign || '') === designKey
           ) {
             const nextQty = Math.min(maxStock, item.quantity + delta);
             return nextQty > 0 ? { ...item, quantity: nextQty } : null;
@@ -897,15 +936,18 @@ export default function App() {
   const handleRemoveCartItem = (
     productId: string,
     colorName: string,
-    selectedModel: string
+    selectedModel: string,
+    selectedDesign?: string
   ) => {
+    const designKey = selectedDesign || '';
     setCart((prev) =>
       prev.filter(
         (item) =>
           !(
             item.productId === productId &&
             item.colorName === colorName &&
-            item.selectedModel === selectedModel
+            item.selectedModel === selectedModel &&
+            (item.selectedDesign || '') === designKey
           )
       )
     );
@@ -925,6 +967,7 @@ export default function App() {
         productId: item.productId,
         colorName: item.colorName,
         selectedModel: item.selectedModel,
+        ...(item.selectedDesign ? { selectedDesign: item.selectedDesign } : {}),
         quantity: item.quantity,
       })),
       customer,

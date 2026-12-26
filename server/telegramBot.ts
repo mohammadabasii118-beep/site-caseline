@@ -87,6 +87,7 @@ interface TelegramChannelPost {
 interface TelegramUpdate {
   update_id: number;
   channel_post?: TelegramChannelPost;
+  edited_channel_post?: TelegramChannelPost;
 }
 
 interface PendingAlbum {
@@ -1503,7 +1504,7 @@ function extractCompatibleModels(normalizedText: string): string[] {
     if (lower.includes('شیائومی') || lower.includes('xiaomi')) models.add('شیائومی');
   }
 
-  return models.size > 0 ? Array.from(models).slice(0, 24) : ['عمومی'];
+  return models.size > 0 ? Array.from(models).slice(0, 24) : [];
 }
 
 function extractColors(normalizedText: string): ProductColor[] {
@@ -1580,7 +1581,7 @@ function extractColors(normalizedText: string): ProductColor[] {
     }
   }
 
-  return found.length > 0 ? found : [{ name: 'مشکی', hex: '#111827' }];
+  return found;
 }
 
 function resolveCategoryFromSite(
@@ -1923,6 +1924,30 @@ function extractNumericModelCount(normalizedText: string): number | undefined {
   return undefined;
 }
 
+function extractDesignCount(normalizedText: string): {
+  designCount?: number;
+  designOptions?: string[];
+} {
+  const patterns = [
+    /تعداد\s*طرح(?:\s*ها)?\s*[:：\-]?\s*([0-9]+)\s*(?:تا|عدد|طرح)?/i,
+    /(?:در|دارای|شامل)\s*([0-9]+)\s*طرح/i,
+    /(?:^|[\s\n\r.,;:!?()[\]{}\-✅✔⭐•▪️▫️▪▫])([0-9]+)\s*طرح(?:\s*(?:مختلف|جذاب|زیبا|متنوع|فانتزی|رنگارنگ|خاص|تا|عدد))?(?=$|[\s\n\r.,;:!?()[\]{}\-!|•])/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(normalizedText);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (Number.isFinite(n) && n >= 2 && n <= 100) {
+        return {
+          designCount: n,
+          designOptions: Array.from({ length: n }, (_, idx) => `طرح ${idx + 1}`),
+        };
+      }
+    }
+  }
+  return {};
+}
+
 function extractAirpodModels(lines: string[]): string[] {
   const models: string[] = [];
   const seen = new Set<string>();
@@ -2088,6 +2113,8 @@ export interface ParsedTelegramCaptionResult {
     Xiaomi?: string[];
   };
   numericModelCount?: number;
+  designCount?: number;
+  designOptions?: string[];
   category: Exclude<CategoryId, 'all'>;
   categoryLabel: string;
   brands: ProductBrand[];
@@ -2114,8 +2141,9 @@ export function parseTelegramCaption(
   const colors = extractColors(normalized);
   const stock = extractStock(normalized);
 
-  // Detect numeric models, AirPods, or brand-grouped phone models
+  // Detect numeric models, design count, AirPods, or brand-grouped phone models
   const numericModelCount = extractNumericModelCount(normalized);
+  const { designCount, designOptions } = extractDesignCount(normalized);
   const airpodModels = extractAirpodModels(lines);
   const brandParsed = extractModelsByBrand(lines);
 
@@ -2225,6 +2253,8 @@ export function parseTelegramCaption(
     androidPrice: dualPrices.androidPrice,
     modelsByBrand,
     numericModelCount,
+    designCount,
+    designOptions,
     category: category.id,
     categoryLabel: category.label,
     brands,
@@ -2505,11 +2535,19 @@ async function importChannelPostsAsProduct(
   const sorted = [...posts].sort((a, b) => a.message_id - b.message_id);
   const primaryPost = sorted.find((p) => (p.caption || p.text || '').trim()) || sorted[0];
   const caption = (primaryPost.caption || primaryPost.text || '').trim();
-  const sourceId = `${primaryPost.chat.id}:${primaryPost.message_id}`;
+  const chatIdStr = String(primaryPost.chat.id);
+  const sourceId = `${chatIdStr}:${primaryPost.message_id}`;
 
   // Avoid duplicate imports
   const currentDb = await loadDb();
-  if (currentDb.products.some((p) => p.telegramSourceMessageId === sourceId)) {
+  if (
+    currentDb.products.some(
+      (p) =>
+        p.telegramSourceMessageId === sourceId ||
+        (p.telegramMessageId === primaryPost.message_id &&
+          (!p.telegramChatId || p.telegramChatId === chatIdStr))
+    )
+  ) {
     return;
   }
 
@@ -2573,6 +2611,8 @@ async function importChannelPostsAsProduct(
       androidPrice: parsed.androidPrice!,
       modelsByBrand: parsed.modelsByBrand,
       numericModelCount: parsed.numericModelCount,
+      designCount: parsed.designCount,
+      designOptions: parsed.designOptions,
       description: parsed.description,
       features: parsed.features,
       stock: parsed.stock,
@@ -2584,6 +2624,8 @@ async function importChannelPostsAsProduct(
       galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
       status: config.publishMode,
       telegramSourceMessageId: sourceId,
+      telegramMessageId: primaryPost.message_id,
+      telegramChatId: chatIdStr,
     });
   } else {
     // Safety: if price wasn't found in caption, save as draft so admin verifies before live publishing
@@ -2600,6 +2642,8 @@ async function importChannelPostsAsProduct(
       androidPrice: parsed.androidPrice ?? undefined,
       modelsByBrand: parsed.modelsByBrand,
       numericModelCount: parsed.numericModelCount,
+      designCount: parsed.designCount,
+      designOptions: parsed.designOptions,
       description: parsed.description,
       features: parsed.features,
       stock: parsed.stock,
@@ -2611,6 +2655,8 @@ async function importChannelPostsAsProduct(
       galleryImages: savedImageUrls.length > 1 ? savedImageUrls.slice(1) : undefined,
       status: effectiveStatus,
       telegramSourceMessageId: sourceId,
+      telegramMessageId: primaryPost.message_id,
+      telegramChatId: chatIdStr,
     });
   }
 
@@ -2618,7 +2664,10 @@ async function importChannelPostsAsProduct(
     for (const item of productsToInsert) {
       if (
         db.products.some(
-          (p) => p.telegramSourceMessageId === item.telegramSourceMessageId
+          (p) =>
+            p.telegramSourceMessageId === item.telegramSourceMessageId ||
+            (p.telegramMessageId === item.telegramMessageId &&
+              (!p.telegramChatId || p.telegramChatId === item.telegramChatId))
         )
       ) {
         continue;
@@ -2627,33 +2676,150 @@ async function importChannelPostsAsProduct(
     }
   });
 
+  const designSummary = parsed.designCount
+    ? ` · ${parsed.designCount} طرح`
+    : '';
+  const colorSummary =
+    parsed.colors.length > 0 ? ` · ${parsed.colors.length} رنگ` : '';
+
   if (hasDualPrices) {
     await appendLog(
       'success',
       `محصول دو قیمتی «${parsed.name}» ثبت شد: آیفون (${parsed.iphonePrice!.toLocaleString(
         'fa-IR'
-      )} تومان) و اندروید (${parsed.androidPrice!.toLocaleString('fa-IR')} تومان) با ${
-        parsed.colors.length
-      } رنگ و ${savedImageUrls.length} عکس.`,
+      )} تومان) و اندروید (${parsed.androidPrice!.toLocaleString('fa-IR')} تومان)${colorSummary}${designSummary} · ${savedImageUrls.length} عکس.`,
       config
     );
   } else if (!parsed.priceFound) {
     await appendLog(
       'warning',
-      `محصول «${parsed.name}» از پست #${primaryPost.message_id} با ${savedImageUrls.length} عکس به‌صورت پیش‌نویس ثبت شد (قیمت در کپشن پیدا نشد).`,
+      `محصول «${parsed.name}» از پست #${primaryPost.message_id} با ${savedImageUrls.length} عکس${designSummary} به‌صورت پیش‌نویس ثبت شد (قیمت در کپشن پیدا نشد).`,
       config
     );
   } else {
     await appendLog(
       'success',
-      `محصول «${parsed.name}» (${parsed.price.toLocaleString('fa-IR')} تومان · ${
-        parsed.colors.length
-      } رنگ · ${savedImageUrls.length} عکس) به‌صورت «${
+      `محصول «${parsed.name}» (${parsed.price.toLocaleString('fa-IR')} تومان${colorSummary}${designSummary} · ${savedImageUrls.length} عکس) به‌صورت «${
         config.publishMode === 'published' ? 'منتشرشده' : 'پیش‌نویس'
       }» ثبت شد.`,
       config
     );
   }
+}
+
+export function isTelegramDeleteCommand(rawCaption: string): boolean {
+  const normalized = normalizePersianText(String(rawCaption || ''));
+  return /(?:^|[\s\n\r.,;:!?()[\]{}\-])(?:#حذف|DELETE)(?=$|[\s\n\r.,;:!?()[\]{}\-])/i.test(
+    normalized
+  );
+}
+
+export async function handleEditedChannelPost(
+  post: TelegramChannelPost,
+  config: TelegramBotConfig,
+  agent: https.Agent | undefined
+): Promise<{ action: 'deleted' | 'updated' | 'ignored'; productId?: string }> {
+  const chatIdStr = String(post.chat.id);
+  const sourceId = `${chatIdStr}:${post.message_id}`;
+  const caption = (post.caption || post.text || '').trim();
+
+  const matchesPost = (p: Product): boolean =>
+    p.telegramSourceMessageId === sourceId ||
+    (p.telegramMessageId === post.message_id &&
+      (!p.telegramChatId || p.telegramChatId === chatIdStr));
+
+  const currentDb = await loadDb();
+  const existing = currentDb.products.find(matchesPost);
+  if (!existing) {
+    return { action: 'ignored' };
+  }
+
+  if (isTelegramDeleteCommand(caption)) {
+    const removedName = existing.name;
+    const removedId = existing.id;
+    await mutateDb((db) => {
+      db.products = db.products.filter((p) => !matchesPost(p));
+    });
+    await appendLog(
+      'warning',
+      `محصول «${removedName}» به دلیل ویرایش پست کانال (#${post.message_id}) با دستور حذف، از فروشگاه حذف شد.`,
+      config
+    );
+    return { action: 'deleted', productId: removedId };
+  }
+
+  if (!caption) {
+    return { action: 'ignored' };
+  }
+
+  const parsed = parseTelegramCaption(caption, currentDb.categories);
+  const hasDualPrices =
+    parsed.iphonePrice !== null &&
+    parsed.androidPrice !== null &&
+    parsed.iphonePrice !== parsed.androidPrice;
+
+  let nextImageUrl = existing.imageUrl;
+  if (!nextImageUrl && Array.isArray(post.photo) && post.photo.length > 0 && agent !== null) {
+    const largest = post.photo[post.photo.length - 1];
+    if (largest?.file_id && config.botToken.trim()) {
+      try {
+        const downloaded = await downloadTelegramPhoto(
+          largest.file_id,
+          config.botToken,
+          agent
+        );
+        if (downloaded) nextImageUrl = downloaded;
+      } catch {
+        // Keep existing image state if download fails
+      }
+    }
+  }
+
+  await mutateDb((db) => {
+    const idx = db.products.findIndex(matchesPost);
+    if (idx === -1) return;
+    const current = db.products[idx];
+    db.products[idx] = {
+      ...current,
+      name: parsed.name,
+      category: parsed.category,
+      categoryLabel: parsed.categoryLabel,
+      brands: parsed.brands,
+      price:
+        hasDualPrices && parsed.iphonePrice !== null && parsed.androidPrice !== null
+          ? Math.min(parsed.iphonePrice, parsed.androidPrice)
+          : parsed.priceFound
+          ? parsed.price
+          : current.price,
+      originalPrice: parsed.originalPrice,
+      iphonePrice: parsed.iphonePrice ?? undefined,
+      androidPrice: parsed.androidPrice ?? undefined,
+      modelsByBrand: parsed.modelsByBrand,
+      numericModelCount: parsed.numericModelCount,
+      designCount: parsed.designCount,
+      designOptions: parsed.designOptions,
+      description: parsed.description,
+      features: parsed.features,
+      stock: parsed.stock,
+      variantStocks: parsed.variantStocks,
+      colors: parsed.colors,
+      compatibleModels: parsed.compatibleModels,
+      imageUrl: nextImageUrl,
+      telegramSourceMessageId: sourceId,
+      telegramMessageId: post.message_id,
+      telegramChatId: chatIdStr,
+    };
+  });
+
+  const designSummary = parsed.designCount
+    ? ` · ${parsed.designCount} طرح`
+    : '';
+  await appendLog(
+    'info',
+    `محصول «${parsed.name}» پس از ویرایش پست کانال (#${post.message_id})${designSummary} به‌صورت خودکار به‌روزرسانی شد.`,
+    config
+  );
+  return { action: 'updated', productId: existing.id };
 }
 
 function enqueueChannelPost(
@@ -2798,7 +2964,7 @@ export async function restartTelegramBot(): Promise<void> {
         {
           offset: latestConfig.lastUpdateId > 0 ? latestConfig.lastUpdateId + 1 : undefined,
           timeout: 18,
-          allowed_updates: ['channel_post'],
+          allowed_updates: ['channel_post', 'edited_channel_post'],
         },
         agentRes.agent,
         28000,
@@ -2834,10 +3000,27 @@ export async function restartTelegramBot(): Promise<void> {
         let maxUpdateId = latestConfig.lastUpdateId;
         for (const upd of updates) {
           if (upd.update_id > maxUpdateId) maxUpdateId = upd.update_id;
-          const post = upd.channel_post;
-          if (!post) continue;
-          if (!doesPostMatchChannel(post, latestConfig.channelId)) continue;
-          enqueueChannelPost(post, latestConfig, agentRes.agent);
+          if (upd.channel_post && doesPostMatchChannel(upd.channel_post, latestConfig.channelId)) {
+            enqueueChannelPost(upd.channel_post, latestConfig, agentRes.agent);
+          }
+          if (
+            upd.edited_channel_post &&
+            doesPostMatchChannel(upd.edited_channel_post, latestConfig.channelId)
+          ) {
+            void handleEditedChannelPost(
+              upd.edited_channel_post,
+              latestConfig,
+              agentRes.agent
+            ).catch((err) => {
+              void appendLog(
+                'error',
+                `خطا در همگام‌سازی ویرایش پست #${upd.edited_channel_post?.message_id}: ${
+                  err instanceof Error ? err.message : 'نامشخص'
+                }`,
+                latestConfig
+              );
+            });
+          }
         }
         if (maxUpdateId > latestConfig.lastUpdateId) {
           await mutateDb((dbDraft) => {
@@ -2935,7 +3118,11 @@ function buildOrderNotificationMessage(order: Order): string {
   lines.push('──────────────────');
   lines.push('📦 اقلام سفارش:');
   for (const item of order.items) {
-    const variantParts = [item.selectedModel, item.colorName].filter(Boolean);
+    const variantParts = [
+      item.selectedModel,
+      item.colorName,
+      item.selectedDesign,
+    ].filter(Boolean);
     const variantText = variantParts.length > 0 ? ` (${variantParts.join(' · ')})` : '';
     lines.push(
       `• ${item.productName}${variantText} — ${item.quantity.toLocaleString('fa-IR')} عدد × ${formatToman(item.unitPrice)}`

@@ -68,7 +68,8 @@ interface ProductPageProps {
     product: Product,
     color: ProductColor,
     selectedModel: string,
-    quantity: number
+    quantity: number,
+    selectedDesign?: string
   ) => void;
   onOpenCart: () => void;
   getActiveColor: (product: Product) => ProductColor;
@@ -98,6 +99,7 @@ export function ProductPage({
 }: ProductPageProps) {
   const [selectedColor, setSelectedColor] = useState<ProductColor | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('');
+  const [selectedDesign, setSelectedDesign] = useState<string>('');
   const [activeBrandTab, setActiveBrandTab] = useState<
     'iPhone' | 'Samsung' | 'Xiaomi' | null
   >(null);
@@ -128,7 +130,15 @@ export function ProductPage({
 
   useEffect(() => {
     if (product) {
-      setSelectedColor(initialColor || product.colors[0]);
+      if (product.colors.length > 0) {
+        const matchedInitial =
+          initialColor && product.colors.some((c) => c.name === initialColor.name)
+            ? initialColor
+            : product.colors[0];
+        setSelectedColor(matchedInitial);
+      } else {
+        setSelectedColor(null);
+      }
       const brandKeys: Array<'iPhone' | 'Samsung' | 'Xiaomi'> = [
         'iPhone',
         'Samsung',
@@ -156,12 +166,13 @@ export function ProductPage({
         setSelectedModel(
           product.modelsByBrand?.[initialBrand]?.[0] ||
             product.compatibleModels[0] ||
-            'عمومی'
+            ''
         );
       } else {
         setActiveBrandTab(null);
-        setSelectedModel(product.compatibleModels[0] || 'عمومی');
+        setSelectedModel(product.compatibleModels[0] || '');
       }
+      setSelectedDesign(product.designOptions?.[0] || '');
       setQuantity(1);
       setJustAdded(false);
       setActiveImageIndex(0);
@@ -212,13 +223,20 @@ export function ProductPage({
     };
   }, [isLightboxOpen, gallery.length]);
 
-  const activeColor = product
-    ? selectedColor || initialColor || product.colors[0]
-    : null;
-  const effectiveStock =
-    product && activeColor
-      ? getEffectiveStock(product, activeColor.name, selectedModel)
-      : 0;
+  const activeColor =
+    product && product.colors.length > 0
+      ? (selectedColor &&
+          product.colors.some((c) => c.name === selectedColor.name)
+          ? selectedColor
+          : initialColor &&
+            product.colors.some((c) => c.name === initialColor.name)
+          ? initialColor
+          : product.colors[0])
+      : null;
+  const activeColorName = activeColor?.name ?? '';
+  const effectiveStock = product
+    ? getEffectiveStock(product, activeColorName, selectedModel)
+    : 0;
 
   // Keep selected quantity within the active variant's stock
   useEffect(() => {
@@ -229,7 +247,7 @@ export function ProductPage({
     }
   }, [effectiveStock, quantity]);
 
-  if (!product || !activeColor) {
+  if (!product) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center space-y-4">
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
@@ -259,7 +277,20 @@ export function ProductPage({
   const displayDescription = product.fullDescription || product.description;
   const requiresModelChoice =
     product.category === 'case' || product.category === 'glass';
-  const variantKey = `${product.id}__${activeColor.name}__${selectedModel}`;
+  const effectiveDesignOptions =
+    Array.isArray(product.designOptions) && product.designOptions.length > 0
+      ? product.designOptions
+      : [];
+  const activeDesign =
+    effectiveDesignOptions.length > 0
+      ? selectedDesign && effectiveDesignOptions.includes(selectedDesign)
+        ? selectedDesign
+        : effectiveDesignOptions[0]
+      : '';
+  const activeVariantLabel = [activeColorName, selectedModel, activeDesign]
+    .filter(Boolean)
+    .join(' · ');
+  const variantKey = `${product.id}__${activeColorName}__${selectedModel}__${activeDesign}`;
   const isAlertAlreadySubmitted = alertSubmittedKey === variantKey;
 
   const effectivePrice = getModelUnitPrice(product, selectedModel);
@@ -307,7 +338,13 @@ export function ProductPage({
 
   const handleAddClick = () => {
     if (isOutOfStock) return;
-    onAddToCart(product, activeColor, selectedModel, quantity);
+    onAddToCart(
+      product,
+      activeColor || { name: '', hex: '#94A3B8' },
+      selectedModel,
+      quantity,
+      activeDesign || undefined
+    );
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 3200);
   };
@@ -324,7 +361,7 @@ export function ProductPage({
       id: `alert-${Date.now()}`,
       productId: product.id,
       productName: product.name,
-      colorName: activeColor.name,
+      colorName: activeColorName,
       selectedModel,
       mobile: cleanMobile,
       createdAt: new Date().toISOString(),
@@ -334,9 +371,13 @@ export function ProductPage({
   };
 
   const handleBundleAdd = (item: Product) => {
-    const defaultColor = item.colors[0] || { name: 'پیش‌فرض', hex: '#2563EB' };
-    const defaultModel = item.compatibleModels[0] || 'عمومی';
-    onAddToCart(item, defaultColor, defaultModel, 1);
+    const defaultColor =
+      item.colors.length > 0
+        ? item.colors[0]
+        : { name: '', hex: '#94A3B8' };
+    const defaultModel = item.compatibleModels[0] || '';
+    const defaultDesign = item.designOptions?.[0] || undefined;
+    onAddToCart(item, defaultColor, defaultModel, 1, defaultDesign);
     setAddedBundleId(item.id);
     window.setTimeout(() => {
       setAddedBundleId((curr) => (curr === item.id ? null : curr));
@@ -425,7 +466,7 @@ export function ProductPage({
             ) : (
               <ProductVisual
                 product={product}
-                selectedColorHex={activeColor.hex}
+                selectedColorHex={activeColor?.hex || '#94A3B8'}
                 className={isOutOfStock ? 'opacity-70 grayscale-[20%]' : ''}
               />
             )}
@@ -625,199 +666,253 @@ export function ProductPage({
               </div>
             </div>
 
-            {/* Color Selection */}
-            <div className="space-y-2.5 pt-5 border-t border-slate-100">
-              <div className="flex items-center justify-between text-xs sm:text-sm">
-                <span className="text-slate-500 font-medium">انتخاب رنگ:</span>
-                <span className="text-slate-900 font-semibold">
-                  {activeColor.name}
-                </span>
-              </div>
-              <div
-                className="flex flex-wrap items-center gap-2.5"
-                role="radiogroup"
-                aria-label="انتخاب رنگ محصول"
-              >
-                {product.colors.map((color) => {
-                  const active = color.name === activeColor.name;
-                  const variantStock = getEffectiveStock(
-                    product,
-                    color.name,
-                    selectedModel
-                  );
-                  const isLight =
-                    color.hex.toUpperCase() === '#F8FAFC' ||
-                    color.hex.toUpperCase() === '#F1F5F9' ||
-                    color.hex.toUpperCase() === '#E2E8F0' ||
-                    color.hex.toUpperCase() === '#CBD5E1';
-                  return (
-                    <button
-                      key={color.name}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => {
-                        setSelectedColor(color);
-                        setAlertError(null);
-                      }}
-                      className={`flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full border text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                        active
-                          ? 'border-blue-600 bg-blue-50/80 text-blue-900'
-                          : variantStock <= 0
-                          ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400 hover:border-slate-300'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                      }`}
-                    >
-                      <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                          isLight ? 'border border-slate-300' : ''
-                        }`}
-                        style={{ backgroundColor: color.hex }}
-                      >
-                        {active && (
-                          <Check
-                            className={`w-3.5 h-3.5 ${
-                              isLight ? 'text-slate-800' : 'text-white'
-                            }`}
-                            strokeWidth={2.5}
-                          />
-                        )}
-                      </span>
-                      <span className="whitespace-nowrap">
-                        {color.name}
-                        {variantStock <= 0 ? ' (ناموجود)' : ''}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Compatible Model Selection (Brand Tabs / Numeric Grid / Flat) */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs sm:text-sm">
-                <span className="text-slate-500 font-medium">
-                  {isNumericGrid
-                    ? 'انتخاب شماره طرح / مدل:'
-                    : requiresModelChoice
-                    ? 'انتخاب مدل گوشی:'
-                    : 'مدل دستگاه سازگار:'}
-                </span>
-                <span className="text-slate-900 font-semibold">
-                  {selectedModel}
-                </span>
-              </div>
-
-              {availableBrandTabs.length > 0 && (
-                <div
-                  role="tablist"
-                  aria-label="انتخاب برند گوشی"
-                  className="flex items-center gap-2 border-b border-slate-100 pb-2"
-                >
-                  {availableBrandTabs.map((brand) => {
-                    const isActiveTab = activeBrandTab === brand;
-                    return (
-                      <button
-                        key={brand}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActiveTab}
-                        onClick={() => {
-                          setActiveBrandTab(brand);
-                          const first = product.modelsByBrand?.[brand]?.[0];
-                          if (first) {
-                            setSelectedModel(first);
-                            setAlertError(null);
-                          }
-                        }}
-                        className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                          isActiveTab
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
-                        }`}
-                      >
-                        {BRAND_LABELS[brand]}
-                      </button>
-                    );
-                  })}
+            {/* Color Selection (shown only when product has real colors) */}
+            {product.colors.length > 0 && activeColor && (
+              <div className="space-y-2.5 pt-5 border-t border-slate-100">
+                <div className="flex items-center justify-between text-xs sm:text-sm">
+                  <span className="text-slate-500 font-medium">انتخاب رنگ:</span>
+                  <span className="text-slate-900 font-semibold">
+                    {activeColor.name}
+                  </span>
                 </div>
-              )}
-
-              {isNumericGrid ? (
                 <div
-                  className="grid grid-cols-4 sm:grid-cols-5 gap-2"
+                  className="flex flex-wrap items-center gap-2.5"
                   role="radiogroup"
-                  aria-label="انتخاب شماره مدل"
+                  aria-label="انتخاب رنگ محصول"
                 >
-                  {product.compatibleModels.map((model) => {
-                    const active = model === selectedModel;
+                  {product.colors.map((color) => {
+                    const active = color.name === activeColor.name;
                     const variantStock = getEffectiveStock(
                       product,
-                      activeColor.name,
-                      model
+                      color.name,
+                      selectedModel
                     );
+                    const isLight =
+                      color.hex.toUpperCase() === '#F8FAFC' ||
+                      color.hex.toUpperCase() === '#F1F5F9' ||
+                      color.hex.toUpperCase() === '#E2E8F0' ||
+                      color.hex.toUpperCase() === '#CBD5E1';
                     return (
                       <button
-                        key={model}
+                        key={color.name}
                         type="button"
                         role="radio"
                         aria-checked={active}
                         onClick={() => {
-                          setSelectedModel(model);
+                          setSelectedColor(color);
+                          setAlertError(null);
+                        }}
+                        className={`flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full border text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          active
+                            ? 'border-blue-600 bg-blue-50/80 text-blue-900'
+                            : variantStock <= 0
+                            ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400 hover:border-slate-300'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                            isLight ? 'border border-slate-300' : ''
+                          }`}
+                          style={{ backgroundColor: color.hex }}
+                        >
+                          {active && (
+                            <Check
+                              className={`w-3.5 h-3.5 ${
+                                isLight ? 'text-slate-800' : 'text-white'
+                              }`}
+                              strokeWidth={2.5}
+                            />
+                          )}
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {color.name}
+                          {variantStock <= 0 ? ' (ناموجود)' : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Compatible Model Selection (shown only when product has real models) */}
+            {product.compatibleModels.length > 0 && (
+              <div
+                className={`space-y-3 ${
+                  product.colors.length === 0 ? 'pt-5 border-t border-slate-100' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs sm:text-sm">
+                  <span className="text-slate-500 font-medium">
+                    {isNumericGrid
+                      ? 'انتخاب شماره طرح / مدل:'
+                      : requiresModelChoice
+                      ? 'انتخاب مدل گوشی:'
+                      : 'مدل دستگاه سازگار:'}
+                  </span>
+                  <span className="text-slate-900 font-semibold">
+                    {selectedModel}
+                  </span>
+                </div>
+
+                {availableBrandTabs.length > 0 && (
+                  <div
+                    role="tablist"
+                    aria-label="انتخاب برند گوشی"
+                    className="flex items-center gap-2 border-b border-slate-100 pb-2"
+                  >
+                    {availableBrandTabs.map((brand) => {
+                      const isActiveTab = activeBrandTab === brand;
+                      return (
+                        <button
+                          key={brand}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActiveTab}
+                          onClick={() => {
+                            setActiveBrandTab(brand);
+                            const first = product.modelsByBrand?.[brand]?.[0];
+                            if (first) {
+                              setSelectedModel(first);
+                              setAlertError(null);
+                            }
+                          }}
+                          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                            isActiveTab
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                          }`}
+                        >
+                          {BRAND_LABELS[brand]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {isNumericGrid ? (
+                  <div
+                    className="grid grid-cols-4 sm:grid-cols-5 gap-2"
+                    role="radiogroup"
+                    aria-label="انتخاب شماره مدل"
+                  >
+                    {product.compatibleModels.map((model) => {
+                      const active = model === selectedModel;
+                      const variantStock = getEffectiveStock(
+                        product,
+                        activeColorName,
+                        model
+                      );
+                      return (
+                        <button
+                          key={model}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setSelectedModel(model);
+                            setAlertError(null);
+                          }}
+                          className={`h-10 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            active
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : variantStock <= 0
+                              ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50'
+                          }`}
+                        >
+                          {model}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className="flex flex-wrap items-center gap-2"
+                    role="radiogroup"
+                    aria-label="انتخاب مدل گوشی"
+                  >
+                    {visibleBrandModels.map((model) => {
+                      const active = model === selectedModel;
+                      const variantStock = getEffectiveStock(
+                        product,
+                        activeColorName,
+                        model
+                      );
+                      return (
+                        <button
+                          key={model}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setSelectedModel(model);
+                            setAlertError(null);
+                          }}
+                          className={`h-9 px-3.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            active
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : variantStock <= 0
+                              ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400 hover:bg-slate-100'
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {model}
+                          {variantStock <= 0 ? ' · ناموجود' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Design Variant Selection (auto-detected from "N طرح" in Telegram captions) */}
+            {effectiveDesignOptions.length > 0 && (
+              <div
+                className={`space-y-3 ${
+                  product.colors.length === 0 && product.compatibleModels.length === 0
+                    ? 'pt-5 border-t border-slate-100'
+                    : ''
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs sm:text-sm">
+                  <span className="text-slate-500 font-medium">انتخاب طرح:</span>
+                  <span className="text-slate-900 font-semibold tabular-nums">
+                    {activeDesign}
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-4 sm:grid-cols-5 gap-2"
+                  role="radiogroup"
+                  aria-label="انتخاب طرح محصول"
+                >
+                  {effectiveDesignOptions.map((design) => {
+                    const active = design === activeDesign;
+                    return (
+                      <button
+                        key={design}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSelectedDesign(design);
                           setAlertError(null);
                         }}
                         className={`h-10 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                           active
                             ? 'border-blue-600 bg-blue-600 text-white'
-                            : variantStock <= 0
-                            ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50'
                         }`}
                       >
-                        {model}
+                        {design}
                       </button>
                     );
                   })}
                 </div>
-              ) : (
-                <div
-                  className="flex flex-wrap items-center gap-2"
-                  role="radiogroup"
-                  aria-label="انتخاب مدل گوشی"
-                >
-                  {visibleBrandModels.map((model) => {
-                    const active = model === selectedModel;
-                    const variantStock = getEffectiveStock(
-                      product,
-                      activeColor.name,
-                      model
-                    );
-                    return (
-                      <button
-                        key={model}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => {
-                          setSelectedModel(model);
-                          setAlertError(null);
-                        }}
-                        className={`h-9 px-3.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                          active
-                            ? 'border-blue-600 bg-blue-600 text-white'
-                            : variantStock <= 0
-                            ? 'border-slate-200 border-dashed bg-slate-50 text-slate-400 hover:bg-slate-100'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        {model}
-                        {variantStock <= 0 ? ' · ناموجود' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Quantity & Actions / Back-in-Stock Alert */}
@@ -828,8 +923,9 @@ export function ProductPage({
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm text-emerald-800 flex items-center gap-2">
                     <Check className="w-4 h-4 shrink-0" />
                     <span>
-                      درخواست اطلاع‌رسانی برای «{activeColor.name} ·{' '}
-                      {selectedModel}» ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم.
+                      درخواست اطلاع‌رسانی برای{' '}
+                      {activeVariantLabel ? `«${activeVariantLabel}»` : 'این محصول'}{' '}
+                      ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم.
                     </span>
                   </div>
                 ) : (
@@ -852,7 +948,7 @@ export function ProductPage({
                         <p className="text-xs text-slate-600 leading-relaxed">
                           شماره موبایل خود را وارد کنید تا به‌محض شارژ شدن{' '}
                           <strong className="text-slate-900">
-                            {activeColor.name} · {selectedModel}
+                            {activeVariantLabel || 'این محصول'}
                           </strong>{' '}
                           به شما اطلاع دهیم.
                         </p>

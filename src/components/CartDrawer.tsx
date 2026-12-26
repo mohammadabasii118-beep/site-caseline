@@ -76,12 +76,14 @@ interface CartDrawerProps {
     productId: string,
     colorName: string,
     selectedModel: string,
-    delta: number
+    delta: number,
+    selectedDesign?: string
   ) => void;
   onRemoveItem: (
     productId: string,
     colorName: string,
-    selectedModel: string
+    selectedModel: string,
+    selectedDesign?: string
   ) => void;
   onClearCart: () => void;
   onSubmitOrder: (
@@ -688,13 +690,27 @@ export function CartDrawer({
                 <>
                   <ul className="divide-y divide-slate-100">
                     {enrichedItems.map(({ item, product }) => {
-                      const key = `${item.productId}-${item.colorName}-${item.selectedModel}`;
+                      const key = `${item.productId}-${item.colorName}-${item.selectedModel}-${item.selectedDesign || ''}`;
                       const maxStock = getEffectiveStock(
                         product,
                         item.colorName,
                         item.selectedModel
                       );
                       const atMaxStock = item.quantity >= maxStock;
+                      const variantChips = [
+                        item.colorName
+                          ? { type: 'color' as const, text: item.colorName, hex: item.colorHex }
+                          : null,
+                        item.selectedModel
+                          ? { type: 'text' as const, text: item.selectedModel }
+                          : null,
+                        item.selectedDesign
+                          ? { type: 'text' as const, text: item.selectedDesign }
+                          : null,
+                      ].filter(Boolean) as Array<
+                        | { type: 'color'; text: string; hex: string }
+                        | { type: 'text'; text: string }
+                      >;
                       return (
                         <li key={key} className="py-4 first:pt-0 flex gap-3.5">
                           <div className="w-20 h-20 rounded-lg bg-[#E7EDF3] overflow-hidden shrink-0 border border-slate-200/70">
@@ -715,7 +731,8 @@ export function CartDrawer({
                                   onRemoveItem(
                                     item.productId,
                                     item.colorName,
-                                    item.selectedModel
+                                    item.selectedModel,
+                                    item.selectedDesign
                                   )
                                 }
                                 aria-label={`حذف ${product.name}`}
@@ -725,19 +742,33 @@ export function CartDrawer({
                               </button>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                              <span className="inline-flex items-center gap-1">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full border border-slate-300"
-                                  style={{ backgroundColor: item.colorHex }}
-                                />
-                                {item.colorName}
-                              </span>
-                              <span aria-hidden="true" className="text-slate-300">
-                                ·
-                              </span>
-                              <span>{item.selectedModel}</span>
-                            </div>
+                            {variantChips.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                                {variantChips.map((chip, chipIdx) => (
+                                  <span
+                                    key={`${chip.type}-${chip.text}`}
+                                    className="inline-flex items-center gap-1.5"
+                                  >
+                                    {chipIdx > 0 && (
+                                      <span aria-hidden="true" className="text-slate-300">
+                                        ·
+                                      </span>
+                                    )}
+                                    {chip.type === 'color' ? (
+                                      <span className="inline-flex items-center gap-1">
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-slate-300"
+                                          style={{ backgroundColor: chip.hex }}
+                                        />
+                                        {chip.text}
+                                      </span>
+                                    ) : (
+                                      <span>{chip.text}</span>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
 
                             <div className="mt-auto pt-1.5 flex items-center justify-between gap-2">
                               <div className="h-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center">
@@ -750,7 +781,8 @@ export function CartDrawer({
                                       item.productId,
                                       item.colorName,
                                       item.selectedModel,
-                                      1
+                                      1,
+                                      item.selectedDesign
                                     )
                                   }
                                   className="w-7 h-full flex items-center justify-center text-slate-700 hover:text-blue-600 disabled:text-slate-300 disabled:cursor-not-allowed cursor-pointer"
@@ -768,7 +800,8 @@ export function CartDrawer({
                                       item.productId,
                                       item.colorName,
                                       item.selectedModel,
-                                      -1
+                                      -1,
+                                      item.selectedDesign
                                     )
                                   }
                                   className="w-7 h-full flex items-center justify-center text-slate-700 hover:text-blue-600 cursor-pointer"

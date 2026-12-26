@@ -177,6 +177,7 @@ export const storeApi = {
       productId: string;
       colorName: string;
       selectedModel: string;
+      selectedDesign?: string;
       quantity: number;
     }>;
     customer: CustomerInfo;

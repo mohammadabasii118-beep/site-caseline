@@ -52,6 +52,8 @@ export interface Product {
     Xiaomi?: string[];
   };
   numericModelCount?: number;
+  designCount?: number;
+  designOptions?: string[];
   description: string;
   fullDescription?: string;
   features: string[];
@@ -69,6 +71,8 @@ export interface Product {
   slug?: string;
   status?: 'published' | 'draft';
   telegramSourceMessageId?: string;
+  telegramMessageId?: number;
+  telegramChatId?: string;
 }
 
 export interface CartItem {
@@ -76,6 +80,7 @@ export interface CartItem {
   colorName: string;
   colorHex: string;
   selectedModel: string;
+  selectedDesign?: string;
   quantity: number;
 }
 
@@ -134,6 +139,7 @@ export interface OrderItemSnapshot {
   colorName: string;
   colorHex: string;
   selectedModel: string;
+  selectedDesign?: string;
   unitPrice: number;
   quantity: number;
 }
