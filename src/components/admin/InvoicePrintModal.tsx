@@ -32,22 +32,22 @@ export function InvoicePrintModal({
       aria-modal="true"
       aria-label={`فاکتور سفارش ${order.trackingCode}`}
       onClick={onClose}
-      className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
+      className="admin-backdrop-in fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto"
+        className="admin-modal-pop w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 dark:border-white/[0.12] overflow-hidden my-auto"
       >
         {/* Top Action Bar (hidden on print) */}
-        <div className="caseline-no-print px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
-          <p className="text-sm font-bold text-slate-900">
+        <div className="caseline-no-print px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#111827] flex items-center justify-between gap-3">
+          <p className="text-sm font-bold text-slate-900 dark:text-white">
             پیش‌نمایش فاکتور فروش
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => window.print()}
-              className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>چاپ / ذخیره PDF</span>
@@ -56,7 +56,7 @@ export function InvoicePrintModal({
               type="button"
               onClick={onClose}
               aria-label="بستن پیش‌نمایش فاکتور"
-              className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-slate-600 dark:text-slate-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

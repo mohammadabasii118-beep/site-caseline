@@ -37,9 +37,9 @@ const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
-  user: 'bg-slate-100 text-slate-700',
-  partner: 'bg-blue-50 text-blue-700 border border-blue-200/80',
-  admin: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+  user: 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300',
+  partner: 'bg-blue-50 dark:bg-indigo-500/15 text-blue-700 dark:text-indigo-300 border border-blue-200/80 dark:border-indigo-500/25',
+  admin: 'bg-emerald-50 dark:bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80',
 };
 
 export function AdminUsersManager({
@@ -282,42 +282,42 @@ export function AdminUsersManager({
     <div className="space-y-6">
       {/* Header & Summary Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 space-y-1">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-4 space-y-1">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
             <span>کل کاربران</span>
-            <UserRound className="w-4 h-4 text-slate-400" />
+            <UserRound className="w-4 h-4 text-slate-400 dark:text-slate-500" />
           </div>
-          <p className="text-xl font-bold text-slate-900 tabular-nums">
+          <p className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
             {toPersianDigits(users.length)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 space-y-1">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-4 space-y-1">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
             <span>همکاران فعال</span>
-            <Handshake className="w-4 h-4 text-blue-600" />
+            <Handshake className="w-4 h-4 text-blue-600 dark:text-indigo-400" />
           </div>
-          <p className="text-xl font-bold text-blue-700 tabular-nums">
+          <p className="text-xl font-bold text-blue-700 dark:text-indigo-300 tabular-nums">
             {toPersianDigits(partnersCount)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 space-y-1">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-4 space-y-1">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
             <span>ادمین‌های سایت</span>
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-bold text-emerald-700 tabular-nums">
+          <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
             {toPersianDigits(adminsCount)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 space-y-1">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-4 space-y-1">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
             <span>در انتظار تایید همکاری</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
-          <p className="text-xl font-bold text-amber-700 tabular-nums">
+          <p className="text-xl font-bold text-amber-700 dark:text-amber-300 tabular-nums">
             {toPersianDigits(pendingRequestsCount)}
           </p>
         </div>
@@ -326,16 +326,16 @@ export function AdminUsersManager({
       {/* Partner General Setting */}
       <form
         onSubmit={handleSavePartnerSettings}
-        className="bg-white rounded-xl border border-slate-200/90 p-5 flex flex-col md:flex-row md:items-end gap-4"
+        className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-5 flex flex-col md:flex-row md:items-end gap-4"
       >
         <div className="flex-1 space-y-1.5">
           <label
             htmlFor="partner-min-order"
-            className="block text-sm font-bold text-slate-900"
+            className="block text-sm font-bold text-slate-900 dark:text-white"
           >
             تنظیمات عمومی فروش همکاری
           </label>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             حداقل مبلغ سبد خرید برای اعمال قیمت همکاری (تومان) — مقدار ۰ یعنی بدون محدودیت.
           </p>
           <input
@@ -346,13 +346,13 @@ export function AdminUsersManager({
             value={minOrderInput}
             onChange={(e) => setMinOrderInput(e.target.value)}
             placeholder="0"
-            className="w-full max-w-xs h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full max-w-xs h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left tabular-nums focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
         <button
           type="submit"
           disabled={isSavingSettings}
-          className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
+          className="h-10 px-5 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
         >
           {isSavingSettings ? 'در حال ذخیره...' : 'ذخیره تنظیمات همکاری'}
         </button>
@@ -363,8 +363,8 @@ export function AdminUsersManager({
           role="status"
           className={`px-4 py-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border border-rose-200 text-rose-700'
+              ? 'bg-emerald-50 dark:bg-emerald-500/12 border border-emerald-200 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-500/12 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300'
           }`}
         >
           {feedback.type === 'success' ? (
@@ -377,16 +377,16 @@ export function AdminUsersManager({
       )}
 
       {/* Search & Filters */}
-      <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5 space-y-4">
+      <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="جستجو با نام، موبایل یا نام فروشگاه..."
-              className="w-full h-10 pr-9 pl-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+              className="w-full h-10 pr-9 pl-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-xs sm:text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
             />
           </div>
 
@@ -401,7 +401,7 @@ export function AdminUsersManager({
                   className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     active
                       ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-slate-200/80'
                   }`}
                 >
                   <span>{btn.label}</span>
@@ -411,8 +411,8 @@ export function AdminUsersManager({
                         active
                           ? 'text-blue-100'
                           : btn.id === 'pending_request'
-                          ? 'text-amber-700'
-                          : 'text-slate-500'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       ({toPersianDigits(btn.count)})
@@ -426,14 +426,14 @@ export function AdminUsersManager({
 
         {/* Users Table */}
         {filteredUsers.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-500">
+          <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
             کاربری با این مشخصات پیدا نشد.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[880px] text-right text-xs sm:text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500 text-xs">
+                <tr className="border-b border-slate-200 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 text-xs">
                   <th className="py-3 px-2 font-semibold">نام و نام خانوادگی</th>
                   <th className="py-3 px-2 font-semibold">موبایل</th>
                   <th className="py-3 px-2 font-semibold">عضویت</th>
@@ -444,7 +444,7 @@ export function AdminUsersManager({
                   <th className="py-3 px-2 font-semibold text-left">عملیات</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {filteredUsers.map((user) => {
                   const isBusy = busyUserId === user.id;
                   const draftPct =
@@ -460,25 +460,25 @@ export function AdminUsersManager({
                     <tr
                       key={user.id}
                       className={`align-top ${
-                        user.isBlocked ? 'bg-rose-50/35' : 'hover:bg-slate-50/70'
+                        user.isBlocked ? 'bg-rose-50/35' : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                       }`}
                     >
                       <td className="py-3.5 px-2 space-y-1.5">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-semibold text-slate-900 dark:text-white">
                           {user.fullName}
                         </div>
                         {pendingReq && (
-                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200/80 space-y-2 text-xs max-w-xs">
-                            <div className="flex items-center gap-1.5 font-bold text-amber-800">
+                          <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/12 border border-amber-200/80 dark:border-amber-500/25 space-y-2 text-xs max-w-xs">
+                            <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
                               <Clock className="w-3.5 h-3.5 shrink-0" />
                               <span>درخواست همکاری در انتظار تایید</span>
                             </div>
-                            <p className="text-slate-700">
+                            <p className="text-slate-700 dark:text-slate-300">
                               <strong>فروشگاه:</strong> {pendingReq.shopName} ·{' '}
                               <strong>شهر:</strong> {pendingReq.city}
                             </p>
                             {pendingReq.description && (
-                              <p className="text-slate-600 leading-relaxed">
+                              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                                 {pendingReq.description}
                               </p>
                             )}
@@ -495,9 +495,9 @@ export function AdminUsersManager({
                                   }))
                                 }
                                 aria-label="درصد تخفیف همکاری"
-                                className="w-16 h-8 px-2 rounded-md border border-amber-300 bg-white text-xs text-center tabular-nums"
+                                className="w-16 h-8 px-2 rounded-md border border-amber-300 dark:border-amber-500/35 bg-white dark:bg-[#111827] text-xs text-center tabular-nums"
                               />
-                              <span className="text-[11px] text-slate-600">٪</span>
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">٪</span>
                               <button
                                 type="button"
                                 disabled={isBusy}
@@ -507,7 +507,7 @@ export function AdminUsersManager({
                                     'approve'
                                   )
                                 }
-                                className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-2.5 rounded-md bg-emerald-600 dark:bg-[#10B981] hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Check className="w-3 h-3" />
                                 <span>تایید</span>
@@ -521,7 +521,7 @@ export function AdminUsersManager({
                                     'reject'
                                   )
                                 }
-                                className="h-8 px-2.5 rounded-md border border-rose-200 bg-white hover:bg-rose-50 disabled:opacity-60 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-2.5 rounded-md border border-rose-200 dark:border-rose-500/25 bg-white dark:bg-[#111827] hover:bg-rose-50 dark:hover:bg-rose-500/15 disabled:opacity-60 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <X className="w-3 h-3" />
                                 <span>رد</span>
@@ -533,20 +533,20 @@ export function AdminUsersManager({
 
                       <td
                         dir="ltr"
-                        className="py-3.5 px-2 text-right tabular-nums text-slate-600 whitespace-nowrap"
+                        className="py-3.5 px-2 text-right tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
                       >
                         {toPersianDigits(user.mobile)}
                       </td>
 
-                      <td className="py-3.5 px-2 text-xs text-slate-500 whitespace-nowrap">
+                      <td className="py-3.5 px-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {formatOrderDateFa(user.createdAt)}
                       </td>
 
-                      <td className="py-3.5 px-2 tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                      <td className="py-3.5 px-2 tabular-nums font-medium text-slate-800 dark:text-slate-100 whitespace-nowrap">
                         {toPersianDigits(user.ordersCount)}
                       </td>
 
-                      <td className="py-3.5 px-2 tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-3.5 px-2 tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                         {formatPriceToman(user.totalSpent)}
                       </td>
 
@@ -586,14 +586,14 @@ export function AdminUsersManager({
                                 }))
                               }
                               aria-label={`درصد تخفیف همکاری ${user.fullName}`}
-                              className="w-16 h-8 px-2 rounded-md border border-blue-200 bg-blue-50/40 text-xs text-center font-bold text-blue-900 tabular-nums focus:outline-none focus:border-blue-600"
+                              className="w-16 h-8 px-2 rounded-md border border-blue-200 dark:border-indigo-500/30 bg-blue-50/40 dark:bg-indigo-500/10 text-xs text-center font-bold text-blue-900 dark:text-indigo-200 tabular-nums focus:outline-none focus:border-blue-600 dark:focus:border-[#6366F1]"
                             />
-                            <span className="text-xs text-slate-500">٪</span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">٪</span>
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleSaveDiscount(user)}
-                              className="h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[11px] font-semibold cursor-pointer"
+                              className="h-8 px-2.5 rounded-md bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 disabled:opacity-60 text-white text-[11px] font-semibold cursor-pointer"
                             >
                               ذخیره
                             </button>
@@ -606,7 +606,7 @@ export function AdminUsersManager({
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
                             user.isBlocked
                               ? 'bg-rose-100 text-rose-700'
-                              : 'bg-emerald-50 text-emerald-700'
+                              : 'bg-emerald-50 dark:bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                           }`}
                         >
                           {user.isBlocked ? 'مسدود' : 'فعال'}
@@ -620,8 +620,8 @@ export function AdminUsersManager({
                           onClick={() => void handleToggleBlock(user)}
                           className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${
                             user.isBlocked
-                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              : 'border border-rose-200 bg-white hover:bg-rose-50 text-rose-700'
+                              ? 'bg-emerald-600 dark:bg-[#10B981] hover:bg-emerald-700 dark:hover:bg-emerald-500 text-white'
+                              : 'border border-rose-200 dark:border-rose-500/25 bg-white dark:bg-[#111827] hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-700 dark:text-rose-300'
                           }`}
                         >
                           {user.isBlocked ? (

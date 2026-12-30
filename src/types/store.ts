@@ -196,6 +196,35 @@ export interface FooterSettings {
   copyrightText: string;
 }
 
+export type StockNoticeDisplayMode = 'modal' | 'banner';
+
+export interface StockNoticeSettings {
+  enabled: boolean;
+  title: string;
+  message: string;
+  instagramUrl: string;
+  telegramUrl: string;
+  phoneNumber: string;
+  displayMode: StockNoticeDisplayMode;
+}
+
+export type HomepageSectionId =
+  | 'new_arrivals'
+  | 'most_viewed'
+  | 'featured_gallery'
+  | 'best_sellers';
+
+export type HomepageSectionMode = 'auto' | 'manual';
+
+export interface HomepageSectionConfig {
+  id: HomepageSectionId;
+  title: string;
+  enabled: boolean;
+  mode: HomepageSectionMode;
+  productIds: string[];
+  maxItems: number;
+}
+
 export type UserRole = 'user' | 'partner' | 'admin';
 
 export type PartnerRequestStatus = 'pending' | 'approved' | 'rejected';
@@ -226,6 +255,7 @@ export interface UserAccount {
   partnerRequest?: PartnerRequest;
   defaultAddress?: string;
   defaultPostalCode?: string;
+  passwordChangedAt?: number;
   createdAt: string;
 }
 
@@ -302,6 +332,8 @@ export interface StoreBackupPayload {
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   footerSettings: FooterSettings;
+  stockNotice?: StockNoticeSettings;
+  homepageSections?: HomepageSectionConfig[];
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
   gatewayConfigs: GatewayConfigsMap;

@@ -9,6 +9,12 @@ import {
   validateDiscountRule,
 } from '../src/data/discounts.ts';
 import { DEFAULT_FOOTER_SETTINGS } from '../src/data/footerInfo.ts';
+import { DEFAULT_HOMEPAGE_SECTIONS } from '../src/data/homepageSections.ts';
+import {
+  DEFAULT_STOCK_NOTICE_SETTINGS,
+  resolveInstagramHref,
+  resolveTelegramHref,
+} from '../src/data/stockNotice.ts';
 import {
   INITIAL_PRODUCTS,
   STORE_CATEGORIES,
@@ -34,6 +40,8 @@ import type {
   GatewayConfig,
   GatewayConfigsMap,
   HeroBannerSettings,
+  HomepageSectionConfig,
+  HomepageSectionId,
   Order,
   OrderItemSnapshot,
   OrderPaymentInfo,
@@ -47,6 +55,7 @@ import type {
   ShippingMethodId,
   ShippingSettings,
   StockAlert,
+  StockNoticeSettings,
   StoreBackupPayload,
   TelegramActivityLog,
   TelegramBotConfig,
@@ -85,6 +94,8 @@ export interface ServerDatabaseSchema {
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   footerSettings: FooterSettings;
+  homepageSections: HomepageSectionConfig[];
+  stockNotice: StockNoticeSettings;
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
   gatewayConfigs: GatewayConfigsMap;
@@ -111,7 +122,10 @@ export const DEFAULT_TELEGRAM_BOT_CONFIG: TelegramBotConfig = {
   notifyNewOrders: false,
 };
 
-export type PublicUser = Omit<UserAccount, 'passwordHash' | 'passwordSalt'>;
+export type PublicUser = Omit<
+  UserAccount,
+  'passwordHash' | 'passwordSalt' | 'passwordChangedAt'
+>;
 
 export interface AdminUserRecord extends PublicUser {
   role: UserRole;
@@ -436,7 +450,12 @@ export function normalizeUserRole(raw: unknown): UserRole {
 }
 
 export function sanitizePublicUser(user: UserAccount): PublicUser {
-  const { passwordHash: _h, passwordSalt: _s, ...rest } = user;
+  const {
+    passwordHash: _h,
+    passwordSalt: _s,
+    passwordChangedAt: _p,
+    ...rest
+  } = user;
   const role = normalizeUserRole(rest.role);
   const partnerDiscount =
     role === 'partner' &&
@@ -497,6 +516,8 @@ function createInitialDb(): ServerDatabaseSchema {
     shippingSettings: structuredClone(DEFAULT_SHIPPING_SETTINGS),
     heroBanner: structuredClone(DEFAULT_HERO_BANNER),
     footerSettings: structuredClone(DEFAULT_FOOTER_SETTINGS),
+    homepageSections: structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
+    stockNotice: structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
     enabledPaymentIds: structuredClone(DEFAULT_ENABLED_PAYMENT_IDS),
     cardToCardInfo: structuredClone(DEFAULT_CARD_TO_CARD_INFO),
     gatewayConfigs: structuredClone(DEFAULT_GATEWAY_CONFIGS),
@@ -573,6 +594,14 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
         parsed.footerSettings && typeof parsed.footerSettings.phone === 'string'
           ? parsed.footerSettings
           : base.footerSettings,
+      homepageSections:
+        sanitizeHomepageSections(parsed.homepageSections) ??
+        base.homepageSections,
+      stockNotice:
+        sanitizeStockNoticeSettings(
+          parsed.stockNotice,
+          base.stockNotice
+        ) ?? base.stockNotice,
       enabledPaymentIds:
         Array.isArray(parsed.enabledPaymentIds) &&
         parsed.enabledPaymentIds.length > 0
@@ -692,6 +721,10 @@ export function getPublicStoreSnapshot(db: ServerDatabaseSchema) {
     enabledPaymentIds: db.enabledPaymentIds,
     cardToCardInfo: db.cardToCardInfo,
     footerSettings: db.footerSettings,
+    homepageSections:
+      sanitizeHomepageSections(db.homepageSections) ??
+      structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
+    stockNotice: db.stockNotice ?? structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
     shippingSettings: db.shippingSettings,
     heroBanner: db.heroBanner,
     approvedReviews: db.reviews.filter((r) => r.status === 'approved'),
@@ -745,6 +778,10 @@ export function getBackupPayload(db: ServerDatabaseSchema): StoreBackupPayload {
     shippingSettings: db.shippingSettings,
     heroBanner: db.heroBanner,
     footerSettings: db.footerSettings,
+    homepageSections:
+      sanitizeHomepageSections(db.homepageSections) ??
+      structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
+    stockNotice: db.stockNotice ?? structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
     enabledPaymentIds: db.enabledPaymentIds,
     cardToCardInfo: db.cardToCardInfo,
     gatewayConfigs: db.gatewayConfigs,
@@ -1018,6 +1055,7 @@ export interface CreateOrderInput {
     methodId: PaymentMethodId;
     receiptRef?: string;
     receiptImageUrl?: string;
+    isNewlyUploadedReceipt?: boolean;
   };
   userId?: string;
 }
@@ -1073,10 +1111,24 @@ export function createAuthoritativeOrder(
       typeof input.payment.receiptImageUrl === 'string'
         ? input.payment.receiptImageUrl.trim()
         : '';
-    if (
-      rawImg &&
-      /^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(rawImg)
-    ) {
+    if (rawImg) {
+      if (
+        !input.payment.isNewlyUploadedReceipt ||
+        !/^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(rawImg)
+      ) {
+        return {
+          error:
+            'آدرس تصویر فیش واریزی نامعتبر است. لطفاً تصویر فیش را دوباره آپلود کنید.',
+        };
+      }
+      const alreadyUsed = db.orders.some(
+        (o) => o.payment?.receiptImageUrl === rawImg
+      );
+      if (alreadyUsed) {
+        return {
+          error: 'این تصویر فیش قبلاً برای سفارش دیگری ثبت شده است.',
+        };
+      }
       validatedReceiptImageUrl = rawImg;
     }
 
@@ -1092,7 +1144,7 @@ export function createAuthoritativeOrder(
       input.payment.receiptRef.trim()
         ? input.payment.receiptRef.trim().slice(0, 80)
         : undefined;
-    validatedReceiptImageUrl = sanitizeImageUrl(input.payment.receiptImageUrl);
+    validatedReceiptImageUrl = undefined;
   }
 
   const shippingMethod =
@@ -1118,38 +1170,67 @@ export function createAuthoritativeOrder(
   const variantDeductions = new Map<string, Map<string, number>>();
 
   for (const item of input.items) {
-    const qty = Math.floor(Number(item.quantity));
-    if (!item.productId || !Number.isFinite(qty) || qty <= 0 || qty > 50) {
-      continue;
+    if (!item || typeof item.productId !== 'string' || !item.productId.trim()) {
+      return { error: 'اطلاعات یکی از اقلام سبد خرید نامعتبر است.' };
     }
+    const rawQty = Number(item.quantity);
+    if (
+      !Number.isFinite(rawQty) ||
+      !Number.isInteger(rawQty) ||
+      rawQty <= 0 ||
+      rawQty > 50
+    ) {
+      return {
+        error:
+          'تعداد هر کالا باید یک عدد صحیح بین ۱ تا ۵۰ باشد. لطفاً سبد خرید را بررسی کنید.',
+      };
+    }
+    const qty = rawQty;
 
     const product = db.products.find((p) => p.id === item.productId);
     if (!product) {
       return { error: 'یکی از محصولات سبد خرید دیگر موجود نیست.' };
     }
 
-    const colorObj =
-      product.colors.length > 0
-        ? product.colors.find((c) => c.name === item.colorName) ||
-          product.colors[0]
-        : undefined;
-    const colorName = colorObj?.name ?? '';
-    const colorHex = colorObj?.hex ?? '#94A3B8';
-    const selectedModel =
-      product.compatibleModels.length > 0
-        ? product.compatibleModels.includes(item.selectedModel)
-          ? item.selectedModel
-          : product.compatibleModels[0]
-        : '';
+    let colorName = '';
+    let colorHex = '#94A3B8';
+    if (product.colors.length > 0) {
+      const colorObj = product.colors.find((c) => c.name === item.colorName);
+      if (!colorObj) {
+        return {
+          error:
+            'رنگ یا مدل انتخابی تغییر کرده است، لطفاً سبد خرید را به‌روزرسانی کنید.',
+        };
+      }
+      colorName = colorObj.name;
+      colorHex = colorObj.hex;
+    }
+
+    let selectedModel = '';
+    if (product.compatibleModels.length > 0) {
+      if (!product.compatibleModels.includes(item.selectedModel)) {
+        return {
+          error:
+            'رنگ یا مدل انتخابی تغییر کرده است، لطفاً سبد خرید را به‌روزرسانی کنید.',
+        };
+      }
+      selectedModel = item.selectedModel;
+    }
+
     const availableDesigns =
       Array.isArray(product.designOptions) && product.designOptions.length > 0
         ? product.designOptions
         : undefined;
-    const selectedDesign = availableDesigns
-      ? item.selectedDesign && availableDesigns.includes(item.selectedDesign)
-        ? item.selectedDesign
-        : availableDesigns[0]
-      : undefined;
+    let selectedDesign: string | undefined;
+    if (availableDesigns) {
+      if (item.selectedDesign && !availableDesigns.includes(item.selectedDesign)) {
+        return {
+          error:
+            'طرح انتخابی تغییر کرده است، لطفاً سبد خرید را به‌روزرسانی کنید.',
+        };
+      }
+      selectedDesign = item.selectedDesign || availableDesigns[0];
+    }
 
     const vKey = getVariantStockKey(colorName, selectedModel);
     const hasVariantOverride = Boolean(
@@ -1232,6 +1313,11 @@ export function createAuthoritativeOrder(
 
   let appliedRule: DiscountRule | null = null;
   if (input.discountCode && input.discountCode.trim()) {
+    if (partnerPct > 0) {
+      return {
+        error: 'کد تخفیف عمومی برای حساب‌های همکاری قابل اعمال نیست.',
+      };
+    }
     const check = validateDiscountRule(input.discountCode, db.discountCodes);
     if (!check.rule) {
       return { error: check.error || 'کد تخفیف معتبر نیست.' };
@@ -1502,6 +1588,7 @@ export function resubmitOrderReceipt(
   input: {
     receiptRef?: string;
     receiptImageUrl?: string;
+    isNewlyUploadedReceipt?: boolean;
   }
 ): { order?: ServerOrder; previousReceiptUrl?: string; error?: string } {
   const order = db.orders.find((o) => o.id === orderId);
@@ -1534,10 +1621,28 @@ export function resubmitOrderReceipt(
 
   const rawImg =
     typeof input.receiptImageUrl === 'string' ? input.receiptImageUrl.trim() : '';
-  const validImg =
-    rawImg && /^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(rawImg)
-      ? rawImg
-      : undefined;
+  let validImg: string | undefined;
+  if (rawImg) {
+    const safeFormat = /^\/uploads\/receipts\/rcpt-[a-z0-9-]+\.(jpg|png|webp)$/i.test(
+      rawImg
+    );
+    const sameAsCurrent = order.payment.receiptImageUrl === rawImg;
+    if (!safeFormat || (!input.isNewlyUploadedReceipt && !sameAsCurrent)) {
+      return {
+        error:
+          'آدرس تصویر فیش واریزی نامعتبر است. لطفاً تصویر جدید فیش را آپلود کنید.',
+      };
+    }
+    const usedByOtherOrder = db.orders.some(
+      (o) => o.id !== order.id && o.payment?.receiptImageUrl === rawImg
+    );
+    if (usedByOtherOrder) {
+      return {
+        error: 'این تصویر فیش متعلق به سفارش دیگری است.',
+      };
+    }
+    validImg = rawImg;
+  }
 
   if (!validImg && !normalizedRef) {
     return {
@@ -1546,9 +1651,18 @@ export function resubmitOrderReceipt(
     };
   }
 
+  const currentReceiptUrl = order.payment.receiptImageUrl;
+  const isPreviousShared = currentReceiptUrl
+    ? db.orders.some(
+        (o) => o.id !== order.id && o.payment?.receiptImageUrl === currentReceiptUrl
+      )
+    : false;
   const previousReceiptUrl =
-    validImg && order.payment.receiptImageUrl && order.payment.receiptImageUrl !== validImg
-      ? order.payment.receiptImageUrl
+    validImg &&
+    currentReceiptUrl &&
+    currentReceiptUrl !== validImg &&
+    !isPreviousShared
+      ? currentReceiptUrl
       : undefined;
 
   if (validImg) {
@@ -1598,6 +1712,100 @@ export function sanitizeFooterSettings(
     enamadLabel: str(s.enamadLabel, fallback.enamadLabel, 120),
     copyrightText: str(s.copyrightText, fallback.copyrightText, 240),
   };
+}
+
+export function sanitizeStockNoticeSettings(
+  raw: unknown,
+  fallback: StockNoticeSettings = DEFAULT_STOCK_NOTICE_SETTINGS
+): StockNoticeSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<StockNoticeSettings>;
+  const str = (val: unknown, fb: string, max = 300) =>
+    typeof val === 'string' ? val.trim().slice(0, max) : fb;
+  const rawInstagram = typeof s.instagramUrl === 'string' ? s.instagramUrl.trim() : '';
+  const rawTelegram = typeof s.telegramUrl === 'string' ? s.telegramUrl.trim() : '';
+  const rawPhone = typeof s.phoneNumber === 'string' ? s.phoneNumber.trim() : '';
+  return {
+    enabled: typeof s.enabled === 'boolean' ? s.enabled : fallback.enabled,
+    title: str(s.title, fallback.title, 160),
+    message: str(s.message, fallback.message, 600),
+    instagramUrl: rawInstagram ? resolveInstagramHref(rawInstagram).slice(0, 240) : '',
+    telegramUrl: rawTelegram ? resolveTelegramHref(rawTelegram).slice(0, 240) : '',
+    phoneNumber: rawPhone.replace(/[^0-9+\-\s()]/g, '').trim().slice(0, 32),
+    displayMode: s.displayMode === 'banner' ? 'banner' : 'modal',
+  };
+}
+
+const VALID_HOMEPAGE_SECTION_IDS = new Set<HomepageSectionId>([
+  'new_arrivals',
+  'most_viewed',
+  'featured_gallery',
+  'best_sellers',
+]);
+
+export function sanitizeHomepageSections(
+  raw: unknown
+): HomepageSectionConfig[] | null {
+  if (!Array.isArray(raw)) return null;
+  const defaultById = new Map<HomepageSectionId, HomepageSectionConfig>(
+    DEFAULT_HOMEPAGE_SECTIONS.map((sec) => [sec.id, sec])
+  );
+  const seen = new Set<HomepageSectionId>();
+  const result: HomepageSectionConfig[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Partial<HomepageSectionConfig>;
+    if (
+      typeof s.id !== 'string' ||
+      !VALID_HOMEPAGE_SECTION_IDS.has(s.id as HomepageSectionId)
+    ) {
+      continue;
+    }
+    const id = s.id as HomepageSectionId;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const def = defaultById.get(id)!;
+    const rawTitle = typeof s.title === 'string' ? s.title.trim().slice(0, 80) : '';
+    const title = rawTitle || def.title;
+    const enabled = typeof s.enabled === 'boolean' ? s.enabled : def.enabled;
+    const mode = s.mode === 'manual' ? 'manual' : 'auto';
+    const rawMax = Number(s.maxItems);
+    const maxItems = Number.isFinite(rawMax)
+      ? Math.max(3, Math.min(20, Math.round(rawMax)))
+      : def.maxItems;
+
+    const productIds: string[] = [];
+    const seenProducts = new Set<string>();
+    if (Array.isArray(s.productIds)) {
+      for (const pid of s.productIds) {
+        if (typeof pid !== 'string') continue;
+        const cleanPid = pid.trim().slice(0, 120);
+        if (!cleanPid || seenProducts.has(cleanPid)) continue;
+        seenProducts.add(cleanPid);
+        productIds.push(cleanPid);
+        if (productIds.length >= 30) break;
+      }
+    }
+
+    result.push({
+      id,
+      title,
+      enabled,
+      mode,
+      productIds,
+      maxItems,
+    });
+  }
+
+  for (const def of DEFAULT_HOMEPAGE_SECTIONS) {
+    if (!seen.has(def.id)) {
+      result.push(structuredClone(def));
+    }
+  }
+
+  return result;
 }
 
 export function sanitizeGatewayConfig(raw: unknown): GatewayConfig | null {

@@ -90,7 +90,8 @@ interface CartDrawerProps {
     customer: CustomerInfo,
     discountRule: DiscountRule | null,
     paymentInfo: OrderPaymentInfo,
-    shippingInfo: OrderShippingInfo
+    shippingInfo: OrderShippingInfo,
+    idempotencyKey?: string
   ) => Promise<Order | null>;
   onOpenOrders: () => void;
 }
@@ -134,6 +135,32 @@ export function CartDrawer({
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [submitOrderError, setSubmitOrderError] = useState<string | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const cartFingerprintRef = useRef<string>('');
+
+  const createIdempotencyKey = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `ord_${crypto.randomUUID()}`;
+    }
+    return `ord_${Date.now()}_${Math.random().toString(36).slice(2, 14)}`;
+  };
+
+  const getOrderIdempotencyKey = () => {
+    const fingerprint = items
+      .map(
+        (item) =>
+          `${item.productId}:${item.colorName}:${item.selectedModel}:${
+            item.selectedDesign || ''
+          }:${item.quantity}`
+      )
+      .sort()
+      .join('|');
+    if (!idempotencyKeyRef.current || cartFingerprintRef.current !== fingerprint) {
+      cartFingerprintRef.current = fingerprint;
+      idempotencyKeyRef.current = createIdempotencyKey();
+    }
+    return idempotencyKeyRef.current;
+  };
 
   const availablePaymentMethods = PAYMENT_METHODS.filter((method) =>
     enabledPaymentIds.includes(method.id)
@@ -470,10 +497,13 @@ export function CartDrawer({
         customer,
         appliedDiscount,
         paymentInfo,
-        shippingInfo
+        shippingInfo,
+        getOrderIdempotencyKey()
       );
       if (!order) return;
 
+      idempotencyKeyRef.current = null;
+      cartFingerprintRef.current = '';
       setCompletedOrder(order);
       setStep('success');
       setPendingCustomer(null);

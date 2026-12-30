@@ -8,6 +8,7 @@ import type {
   GatewayConfig,
   GatewayConfigsMap,
   HeroBannerSettings,
+  HomepageSectionConfig,
   Order,
   OrderStatus,
   PartnerRequest,
@@ -19,6 +20,7 @@ import type {
   ShippingMethodId,
   ShippingSettings,
   StockAlert,
+  StockNoticeSettings,
   StoreBackupPayload,
   ParsedProxyInfo,
   TelegramActivityLog,
@@ -56,6 +58,8 @@ export interface PublicStoreSnapshot {
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
   footerSettings: FooterSettings;
+  homepageSections?: HomepageSectionConfig[];
+  stockNotice?: StockNoticeSettings;
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   approvedReviews: ProductReview[];
@@ -78,6 +82,8 @@ export interface AdminStateSnapshot {
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
   footerSettings: FooterSettings;
+  homepageSections?: HomepageSectionConfig[];
+  stockNotice?: StockNoticeSettings;
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   usersCount: number;
@@ -166,34 +172,47 @@ export const storeApi = {
     discountAmount: number;
     error: string | null;
   }> {
-    return apiRequest('/api/coupons/validate', {
-      method: 'POST',
-      body: JSON.stringify({ code, subtotal }),
-    });
+    const role = userToken ? 'user' : undefined;
+    return apiRequest(
+      '/api/coupons/validate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code, subtotal }),
+      },
+      role
+    );
   },
 
-  createOrder(payload: {
-    items: Array<{
-      productId: string;
-      colorName: string;
-      selectedModel: string;
-      selectedDesign?: string;
-      quantity: number;
-    }>;
-    customer: CustomerInfo;
-    discountCode: string | null;
-    shippingMethodId: ShippingMethodId;
-    payment: {
-      methodId: PaymentMethodId;
-      receiptRef?: string;
-      receiptImageUrl?: string;
-    };
-  }): Promise<{ order: Order }> {
+  createOrder(
+    payload: {
+      items: Array<{
+        productId: string;
+        colorName: string;
+        selectedModel: string;
+        selectedDesign?: string;
+        quantity: number;
+      }>;
+      customer: CustomerInfo;
+      discountCode: string | null;
+      shippingMethodId: ShippingMethodId;
+      payment: {
+        methodId: PaymentMethodId;
+        receiptRef?: string;
+        receiptImageUrl?: string;
+      };
+    },
+    idempotencyKey?: string
+  ): Promise<{ order: Order; duplicate?: boolean }> {
     const role = userToken ? 'user' : undefined;
+    const extraHeaders: Record<string, string> = {};
+    if (idempotencyKey) {
+      extraHeaders['Idempotency-Key'] = idempotencyKey;
+    }
     return apiRequest(
       '/api/orders',
       {
         method: 'POST',
+        headers: extraHeaders,
         body: JSON.stringify(payload),
       },
       role
@@ -288,11 +307,9 @@ export const authApi = {
   },
 
   async logout(): Promise<void> {
-    if (userToken) {
-      await apiRequest('/api/auth/logout', { method: 'POST' }, 'user').catch(
-        () => undefined
-      );
-    }
+    await apiRequest('/api/auth/logout', { method: 'POST' }, 'user').catch(
+      () => undefined
+    );
     setUserToken(null);
   },
 
@@ -312,12 +329,14 @@ export const authApi = {
     );
   },
 
-  changePassword(newPassword: string): Promise<{ ok: boolean }> {
-    return apiRequest(
+  async changePassword(newPassword: string): Promise<{ ok: boolean; token?: string }> {
+    const res = await apiRequest<{ ok: boolean; token?: string }>(
       '/api/auth/password',
       { method: 'POST', body: JSON.stringify({ newPassword }) },
       'user'
     );
+    if (res.token) setUserToken(res.token);
+    return res;
   },
 
   submitPartnerRequest(payload: {
@@ -367,16 +386,17 @@ export const adminApi = {
   },
 
   async logout(): Promise<void> {
-    if (adminToken) {
-      await apiRequest('/api/admin/logout', { method: 'POST' }, 'admin').catch(
-        () => undefined
-      );
-    }
+    await apiRequest('/api/admin/logout', { method: 'POST' }, 'admin').catch(
+      () => undefined
+    );
     setAdminToken(null);
   },
 
-  changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
-    return apiRequest(
+  async changePassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; token?: string }> {
+    const res = await apiRequest<{ ok: boolean; token?: string }>(
       '/api/admin/password',
       {
         method: 'POST',
@@ -384,6 +404,8 @@ export const adminApi = {
       },
       'admin'
     );
+    if (res.token) setAdminToken(res.token);
+    return res;
   },
 
   getState(): Promise<AdminStateSnapshot> {
@@ -579,6 +601,26 @@ export const adminApi = {
     return apiRequest(
       '/api/admin/footer',
       { method: 'PUT', body: JSON.stringify({ footerSettings }) },
+      'admin'
+    );
+  },
+
+  saveStockNotice(
+    stockNotice: StockNoticeSettings
+  ): Promise<{ stockNotice: StockNoticeSettings }> {
+    return apiRequest(
+      '/api/admin/stock-notice',
+      { method: 'PUT', body: JSON.stringify({ stockNotice }) },
+      'admin'
+    );
+  },
+
+  saveHomepageSections(
+    homepageSections: HomepageSectionConfig[]
+  ): Promise<{ homepageSections: HomepageSectionConfig[] }> {
+    return apiRequest(
+      '/api/admin/homepage-sections',
+      { method: 'PUT', body: JSON.stringify({ homepageSections }) },
       'admin'
     );
   },

@@ -92,14 +92,14 @@ export function AdminShippingManager({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-      <div className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
+      <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2">
-          <Truck className="w-4 h-4 text-blue-600" />
+          <Truck className="w-4 h-4 text-blue-600 dark:text-indigo-400" />
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               تنظیمات روش‌های ارسال و ارسال رایگان
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               این مبالغ بلافاصله در مرحله تسویه‌حساب سبد خرید روی جمع کل سفارش اعمال می‌شوند.
             </p>
           </div>
@@ -108,7 +108,7 @@ export function AdminShippingManager({
         <div className="max-w-sm space-y-1.5 pt-2">
           <label
             htmlFor="free-shipping-threshold"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             حداقل مبلغ برای ارسال رایگان (تومان)
           </label>
@@ -123,9 +123,9 @@ export function AdminShippingManager({
               if (error) setError(null);
             }}
             placeholder="1500000"
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left tabular-nums text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left tabular-nums text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">
             برای غیرفعال کردن ارسال رایگان، عدد ۰ وارد کنید.
             {(() => {
               const num = parsePriceInput(thresholdInput);
@@ -141,12 +141,12 @@ export function AdminShippingManager({
         {methodsDraft.map((method) => (
           <div
             key={method.id}
-            className={`bg-white rounded-xl border p-5 space-y-4 transition-colors ${
-              method.enabled ? 'border-slate-200/90' : 'border-slate-200/60 opacity-75'
+            className={`bg-white dark:bg-[#111827] rounded-xl border p-5 space-y-4 transition-colors ${
+              method.enabled ? 'border-slate-200/90 dark:border-white/[0.08]' : 'border-slate-200/60 dark:border-white/[0.06] opacity-75'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 {method.title}
               </h3>
               <button
@@ -154,8 +154,8 @@ export function AdminShippingManager({
                 onClick={() => handleToggleMethod(method.id)}
                 className={`h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
                   method.enabled
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-slate-100 text-slate-500'
+                    ? 'bg-emerald-50 dark:bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {method.enabled ? 'فعال' : 'غیرفعال'}
@@ -163,7 +163,7 @@ export function AdminShippingManager({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-600">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                 هزینه ارسال (تومان)
               </label>
               <input
@@ -180,12 +180,12 @@ export function AdminShippingManager({
                   );
                   if (error) setError(null);
                 }}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left tabular-nums text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left tabular-nums text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-600">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                 توضیح نمایش داده‌شده به مشتری
               </label>
               <textarea
@@ -199,24 +199,24 @@ export function AdminShippingManager({
                     )
                   );
                 }}
-                className="w-full p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-900 leading-relaxed focus:border-blue-600 focus:bg-white focus:outline-none resize-none"
+                className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-xs text-slate-900 dark:text-white leading-relaxed focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none resize-none"
               />
             </div>
           </div>
         ))}
       </div>
 
-      {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
+      {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{error}</p>}
 
       <div className="flex items-center gap-3">
         <button
           type="submit"
-          className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+          className="h-10 px-5 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer"
         >
           ذخیره تنظیمات ارسال
         </button>
         {savedNotice && (
-          <span className="text-xs text-emerald-700 font-medium inline-flex items-center gap-1">
+          <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium inline-flex items-center gap-1">
             <Check className="w-4 h-4" />
             ذخیره شد
           </span>

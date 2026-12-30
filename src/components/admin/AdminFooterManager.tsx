@@ -44,13 +44,13 @@ export function AdminFooterManager({
   return (
     <form
       onSubmit={handleSubmit}
-      className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 space-y-6"
+      className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-5 sm:p-6 space-y-6"
     >
       <div className="space-y-1">
-        <h2 className="text-lg font-bold text-slate-900">
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
           تنظیمات فوتر، تماس و اینماد
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           اطلاعاتی که در پایین صفحه فروشگاه نمایش داده می‌شوند را از اینجا ویرایش کنید. تغییرات بلافاصله در سایت اعمال می‌شوند.
         </p>
       </div>
@@ -60,7 +60,7 @@ export function AdminFooterManager({
         <div className="space-y-1.5 md:col-span-2">
           <label
             htmlFor="ft-tagline"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             معرفی کوتاه فروشگاه (زیر لوگو در فوتر)
           </label>
@@ -71,14 +71,14 @@ export function AdminFooterManager({
             onChange={(e) =>
               setDraft((prev) => ({ ...prev, tagline: e.target.value }))
             }
-            className="w-full p-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none resize-none"
+            className="w-full p-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none resize-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="ft-phone"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             شماره تماس پشتیبانی
           </label>
@@ -91,14 +91,14 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, phone: e.target.value }))
             }
             placeholder="021-9100-0000"
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left tabular-nums focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="ft-email"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             ایمیل پشتیبانی
           </label>
@@ -111,14 +111,14 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, email: e.target.value }))
             }
             placeholder="info@caseline.ir"
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="ft-hours"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             ساعات پاسخگویی
           </label>
@@ -130,14 +130,14 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, workingHours: e.target.value }))
             }
             placeholder="شنبه تا پنج‌شنبه، ۹ صبح تا ۱۹ عصر"
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="ft-address"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             آدرس فروشگاه (اختیاری)
           </label>
@@ -149,16 +149,16 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, address: e.target.value }))
             }
             placeholder="تهران، ..."
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
       </div>
 
       {/* Social Links Section */}
-      <div className="pt-5 border-t border-slate-100 space-y-3">
+      <div className="pt-5 border-t border-slate-100 dark:border-white/[0.06] space-y-3">
         <div className="space-y-0.5">
-          <h3 className="text-sm font-bold text-slate-900">شبکه‌های اجتماعی</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">شبکه‌های اجتماعی</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             هر فیلدی که لینک نداشته باشد در فوتر مخفی می‌شود.
           </p>
         </div>
@@ -167,7 +167,7 @@ export function AdminFooterManager({
           <div className="space-y-1.5">
             <label
               htmlFor="ft-instagram"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               لینک اینستاگرام
             </label>
@@ -180,14 +180,14 @@ export function AdminFooterManager({
                 setDraft((prev) => ({ ...prev, instagramUrl: e.target.value }))
               }
               placeholder="https://instagram.com/caseline"
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ft-telegram"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               لینک تلگرام
             </label>
@@ -200,14 +200,14 @@ export function AdminFooterManager({
                 setDraft((prev) => ({ ...prev, telegramUrl: e.target.value }))
               }
               placeholder="https://t.me/caseline"
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ft-whatsapp"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               لینک واتساپ
             </label>
@@ -220,18 +220,18 @@ export function AdminFooterManager({
                 setDraft((prev) => ({ ...prev, whatsappUrl: e.target.value }))
               }
               placeholder="https://wa.me/989120000000"
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
             />
           </div>
         </div>
       </div>
 
       {/* eNamad & Copyright Section */}
-      <div className="pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="pt-5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <label
             htmlFor="ft-enamad-url"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             لینک تاییدیه اینماد (اختیاری)
           </label>
@@ -244,9 +244,9 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, enamadUrl: e.target.value }))
             }
             placeholder="https://trustseal.enamad.ir/?id=..."
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm text-left focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">
             تا زمانی که خالی باشد، یک جایگاه رزروشده در فوتر نمایش داده می‌شود.
           </p>
         </div>
@@ -254,7 +254,7 @@ export function AdminFooterManager({
         <div className="space-y-1.5">
           <label
             htmlFor="ft-enamad-label"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             عنوان باکس اینماد
           </label>
@@ -266,14 +266,14 @@ export function AdminFooterManager({
               setDraft((prev) => ({ ...prev, enamadLabel: e.target.value }))
             }
             placeholder="نماد اعتماد الکترونیک (اینماد)"
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
 
         <div className="space-y-1.5 md:col-span-2">
           <label
             htmlFor="ft-copyright"
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
           >
             متن کپی‌رایت پایین صفحه
           </label>
@@ -284,13 +284,13 @@ export function AdminFooterManager({
             onChange={(e) =>
               setDraft((prev) => ({ ...prev, copyrightText: e.target.value }))
             }
-            className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:bg-white dark:focus:bg-[#0F172A] focus:outline-none"
           />
         </div>
       </div>
 
       {/* Actions */}
-      <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+      <div className="pt-4 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
         <div>
           {confirmReset ? (
             <div className="flex items-center gap-2">
@@ -307,7 +307,7 @@ export function AdminFooterManager({
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs cursor-pointer"
+                className="h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-400 text-xs cursor-pointer"
               >
                 انصراف
               </button>
@@ -316,7 +316,7 @@ export function AdminFooterManager({
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="h-9 px-3.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3.5 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>بازگردانی پیش‌فرض</span>
@@ -326,14 +326,14 @@ export function AdminFooterManager({
 
         <div className="flex items-center gap-3">
           {savedMsg && (
-            <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
               {savedMsg}
             </span>
           )}
           <button
             type="submit"
-            className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="h-10 px-5 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             ذخیره تنظیمات فوتر
           </button>

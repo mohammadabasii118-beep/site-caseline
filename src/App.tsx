@@ -21,6 +21,7 @@ import {
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OrdersPage } from './components/OrdersPage';
 import { ProductPage } from './components/ProductPage';
+import { StockNotice } from './components/StockNotice';
 import {
   DEFAULT_FOOTER_SETTINGS,
   STORE_GUIDE_SECTIONS,
@@ -41,6 +42,11 @@ import {
   DEFAULT_HERO_BANNER,
   DEFAULT_SHIPPING_SETTINGS,
 } from './data/shipping';
+import {
+  DEFAULT_HOMEPAGE_SECTIONS,
+  resolveHomepageSectionProducts,
+} from './data/homepageSections';
+import { DEFAULT_STOCK_NOTICE_SETTINGS } from './data/stockNotice';
 import { useLocalStorageState } from './hooks/useLocalStorageState';
 import type {
   CardToCardSettings,
@@ -53,6 +59,7 @@ import type {
   GatewayConfig,
   GatewayConfigsMap,
   HeroBannerSettings,
+  HomepageSectionConfig,
   Order,
   OrderPaymentInfo,
   OrderShippingInfo,
@@ -68,6 +75,7 @@ import type {
   ShippingSettings,
   SortOption,
   StockAlert,
+  StockNoticeSettings,
   StoreBackupPayload,
 } from './types/store';
 import {
@@ -178,6 +186,12 @@ export default function App() {
   const [footerSettings, setFooterSettings] = useState<FooterSettings>(
     DEFAULT_FOOTER_SETTINGS
   );
+  const [stockNotice, setStockNotice] = useState<StockNoticeSettings>(
+    DEFAULT_STOCK_NOTICE_SETTINGS
+  );
+  const [homepageSections, setHomepageSections] = useState<
+    HomepageSectionConfig[]
+  >(DEFAULT_HOMEPAGE_SECTIONS);
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(
     DEFAULT_SHIPPING_SETTINGS
   );
@@ -197,8 +211,9 @@ export default function App() {
   const [discountCodes, setDiscountCodes] = useState<DiscountRule[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
 
-  // Customer session state (Bearer token stays strictly in JS memory)
+  // Customer session state (restored via HttpOnly cookie on refresh)
   const [currentUser, setCurrentUser] = useState<PublicUserAccount | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [userOrders, setUserOrders] = useState<Order[]>([]);
   const [guestOrders, setGuestOrders] = useState<Order[]>([]);
 
@@ -226,6 +241,10 @@ export default function App() {
       setEnabledPaymentIds(data.enabledPaymentIds);
       setCardToCardInfo(data.cardToCardInfo);
       setFooterSettings(data.footerSettings);
+      if (data.stockNotice) setStockNotice(data.stockNotice);
+      if (Array.isArray(data.homepageSections) && data.homepageSections.length > 0) {
+        setHomepageSections(data.homepageSections);
+      }
       setShippingSettings(data.shippingSettings);
       setHeroBanner(data.heroBanner);
       setApprovedReviews(data.approvedReviews);
@@ -248,6 +267,10 @@ export default function App() {
     setCardToCardInfo(state.cardToCardInfo);
     setGatewayConfigs(state.gatewayConfigs);
     setFooterSettings(state.footerSettings);
+    if (state.stockNotice) setStockNotice(state.stockNotice);
+    if (Array.isArray(state.homepageSections) && state.homepageSections.length > 0) {
+      setHomepageSections(state.homepageSections);
+    }
     setShippingSettings(state.shippingSettings);
     setHeroBanner(state.heroBanner);
     setAdminOrders(state.orders);
@@ -316,6 +339,28 @@ export default function App() {
   useEffect(() => {
     void refreshGuestOrders(savedOrderRefs);
   }, [savedOrderRefs, refreshGuestOrders]);
+
+  useEffect(() => {
+    let active = true;
+    authApi
+      .getMe()
+      .then((me) => {
+        if (!active) return;
+        setCurrentUser(me.user);
+        setUserOrders(me.orders);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCurrentUser(null);
+        setUserOrders([]);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Combined visible orders for customer (/orders and /account)
   const customerVisibleOrders = useMemo(() => {
@@ -980,27 +1025,31 @@ export default function App() {
     customer: CustomerInfo,
     discountRule: DiscountRule | null,
     paymentInfo: OrderPaymentInfo,
-    shippingInfo: OrderShippingInfo
+    shippingInfo: OrderShippingInfo,
+    idempotencyKey?: string
   ): Promise<Order | null> => {
     if (cart.length === 0) return null;
 
-    const res = await storeApi.createOrder({
-      items: cart.map((item) => ({
-        productId: item.productId,
-        colorName: item.colorName,
-        selectedModel: item.selectedModel,
-        ...(item.selectedDesign ? { selectedDesign: item.selectedDesign } : {}),
-        quantity: item.quantity,
-      })),
-      customer,
-      discountCode: discountRule ? discountRule.code : null,
-      shippingMethodId: shippingInfo.methodId,
-      payment: {
-        methodId: paymentInfo.methodId,
-        receiptRef: paymentInfo.receiptRef,
-        receiptImageUrl: paymentInfo.receiptImageUrl,
+    const res = await storeApi.createOrder(
+      {
+        items: cart.map((item) => ({
+          productId: item.productId,
+          colorName: item.colorName,
+          selectedModel: item.selectedModel,
+          ...(item.selectedDesign ? { selectedDesign: item.selectedDesign } : {}),
+          quantity: item.quantity,
+        })),
+        customer,
+        discountCode: discountRule ? discountRule.code : null,
+        shippingMethodId: shippingInfo.methodId,
+        payment: {
+          methodId: paymentInfo.methodId,
+          receiptRef: paymentInfo.receiptRef,
+          receiptImageUrl: paymentInfo.receiptImageUrl,
+        },
       },
-    });
+      idempotencyKey
+    );
 
     const newOrder = res.order;
     setSavedOrderRefs((prev) => {
@@ -1371,6 +1420,8 @@ export default function App() {
     shippingSettings,
     heroBanner,
     footerSettings,
+    homepageSections,
+    stockNotice,
     enabledPaymentIds,
     cardToCardInfo,
     gatewayConfigs,
@@ -1393,6 +1444,10 @@ export default function App() {
         setShippingSettings(res.shippingSettings);
         setHeroBanner(res.heroBanner);
         setFooterSettings(res.footerSettings);
+        if (res.stockNotice) setStockNotice(res.stockNotice);
+        if (Array.isArray(res.homepageSections) && res.homepageSections.length > 0) {
+          setHomepageSections(res.homepageSections);
+        }
         setEnabledPaymentIds(res.enabledPaymentIds);
         setCardToCardInfo(res.cardToCardInfo);
         setGatewayConfigs(res.gatewayConfigs);
@@ -1557,6 +1612,18 @@ export default function App() {
               })
               .catch((err) => showErrorToast(err));
           }}
+          stockNotice={stockNotice}
+          onSaveStockNotice={async (next) => {
+            const res = await adminApi.saveStockNotice(next);
+            setStockNotice(res.stockNotice);
+            setToastMessage('اطلاعیه استعلام موجودی ذخیره شد.');
+          }}
+          homepageSections={homepageSections}
+          onSaveHomepageSections={async (next) => {
+            const res = await adminApi.saveHomepageSections(next);
+            setHomepageSections(res.homepageSections);
+            setToastMessage('تنظیمات بخش‌های صفحه اصلی ذخیره شد.');
+          }}
           reviews={adminReviews}
           stockAlerts={stockAlerts}
           onUpdateReviewStatus={handleUpdateReviewStatus}
@@ -1596,13 +1663,13 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="animate-toast-in fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-xl flex items-center gap-2 max-w-[92vw]"
+            className="admin-toast-corner fixed bottom-5 left-5 z-[95] px-4 py-3 rounded-xl bg-[#1E293B]/95 backdrop-blur-md border border-white/[0.12] text-white text-xs sm:text-sm font-medium shadow-2xl shadow-black/40 flex items-center gap-2.5 max-w-[92vw]"
           >
             <CheckCircle2
-              className="w-4 h-4 text-blue-400 shrink-0"
-              strokeWidth={2}
+              className="w-4 h-4 text-[#10B981] shrink-0"
+              strokeWidth={2.1}
             />
-            <span className="truncate">{toastMessage}</span>
+            <span className="leading-snug">{toastMessage}</span>
           </div>
         )}
         <OfflineIndicator />
@@ -1758,7 +1825,12 @@ export default function App() {
         )}
 
         {route.name === 'account' &&
-          (currentUser ? (
+          (authLoading ? (
+            <div className="max-w-md mx-auto px-4 py-24 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-blue-600 animate-spin" />
+              <p className="text-sm font-medium">در حال بررسی وضعیت حساب کاربری...</p>
+            </div>
+          ) : currentUser ? (
             <AccountPage
               user={currentUser}
               ordersCount={customerVisibleOrders.length}
@@ -1822,6 +1894,7 @@ export default function App() {
 
         {route.name === 'home' && !isCatalogView && (
           <div className="bg-white">
+            <StockNotice settings={stockNotice} />
             <QuickHighlightsBar
               footerSettings={footerSettings}
               onScrollToContact={() => {
@@ -1873,53 +1946,84 @@ export default function App() {
               </section>
             ) : (
               <>
-                <NewArrivalsSection
-                  products={products}
-                  wishlistIds={wishlistIds}
-                  currentUser={currentUser}
-                  onToggleWishlist={handleToggleWishlist}
-                  onOpenProduct={(target) =>
-                    navigate({
-                      name: 'product',
-                      productId: getProductRouteId(target),
-                    })
-                  }
-                />
-
-                <MostViewedSection
-                  products={products}
-                  wishlistIds={wishlistIds}
-                  currentUser={currentUser}
-                  onToggleWishlist={handleToggleWishlist}
-                  onOpenProduct={(target) =>
-                    navigate({
-                      name: 'product',
-                      productId: getProductRouteId(target),
-                    })
-                  }
-                />
-
-                <FeaturedGalleryStrip
-                  products={products}
-                  approvedReviews={approvedReviews}
-                  onOpenProduct={(target) =>
-                    navigate({
-                      name: 'product',
-                      productId: getProductRouteId(target),
-                    })
-                  }
-                />
-
-                <BestSellersCompactBand
-                  products={products}
-                  currentUser={currentUser}
-                  onOpenProduct={(target) =>
-                    navigate({
-                      name: 'product',
-                      productId: getProductRouteId(target),
-                    })
-                  }
-                />
+                {homepageSections
+                  .filter((section) => section.enabled)
+                  .map((section) => {
+                    const items = resolveHomepageSectionProducts(
+                      section,
+                      products
+                    );
+                    if (section.id === 'new_arrivals') {
+                      return (
+                        <NewArrivalsSection
+                          key={section.id}
+                          title={section.title}
+                          products={products}
+                          customProducts={items}
+                          wishlistIds={wishlistIds}
+                          currentUser={currentUser}
+                          onToggleWishlist={handleToggleWishlist}
+                          onOpenProduct={(target) =>
+                            navigate({
+                              name: 'product',
+                              productId: getProductRouteId(target),
+                            })
+                          }
+                        />
+                      );
+                    }
+                    if (section.id === 'most_viewed') {
+                      return (
+                        <MostViewedSection
+                          key={section.id}
+                          title={section.title}
+                          products={products}
+                          customProducts={items}
+                          wishlistIds={wishlistIds}
+                          currentUser={currentUser}
+                          onToggleWishlist={handleToggleWishlist}
+                          onOpenProduct={(target) =>
+                            navigate({
+                              name: 'product',
+                              productId: getProductRouteId(target),
+                            })
+                          }
+                        />
+                      );
+                    }
+                    if (section.id === 'featured_gallery') {
+                      return (
+                        <FeaturedGalleryStrip
+                          key={section.id}
+                          title={section.title}
+                          products={products}
+                          customProducts={items}
+                          approvedReviews={approvedReviews}
+                          onOpenProduct={(target) =>
+                            navigate({
+                              name: 'product',
+                              productId: getProductRouteId(target),
+                            })
+                          }
+                        />
+                      );
+                    }
+                    return (
+                      <BestSellersCompactBand
+                        key={section.id}
+                        title={section.title}
+                        products={products}
+                        customProducts={items}
+                        currentUser={currentUser}
+                        onOpenProduct={(target) =>
+                          navigate({
+                            name: 'product',
+                            productId: getProductRouteId(target),
+                          })
+                        }
+                      />
+                    );
+                  })}
               </>
             )}
 

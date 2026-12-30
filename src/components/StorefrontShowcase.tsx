@@ -322,6 +322,8 @@ interface NewArrivalsSectionProps {
   products: Product[];
   wishlistIds: string[];
   currentUser?: PublicUserAccount | null;
+  title?: string;
+  customProducts?: Product[];
   onToggleWishlist: (id: string) => void;
   onOpenProduct: (product: Product) => void;
 }
@@ -330,15 +332,20 @@ export function NewArrivalsSection({
   products,
   wishlistIds,
   currentUser = null,
+  title = 'محصولات جدید',
+  customProducts,
   onToggleWishlist,
   onOpenProduct,
 }: NewArrivalsSectionProps) {
   const drag = useDragScroll();
   const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
-  const newest = [...products]
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .slice(0, 10);
+  const newest =
+    customProducts !== undefined
+      ? customProducts
+      : [...products]
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, 10);
 
   if (newest.length === 0) return null;
 
@@ -352,7 +359,7 @@ export function NewArrivalsSection({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
-          محصولات جدید
+          {title}
         </h2>
 
         <div
@@ -407,6 +414,8 @@ interface MostViewedSectionProps {
   products: Product[];
   wishlistIds: string[];
   currentUser?: PublicUserAccount | null;
+  title?: string;
+  customProducts?: Product[];
   onToggleWishlist: (id: string) => void;
   onOpenProduct: (product: Product) => void;
 }
@@ -415,13 +424,15 @@ export function MostViewedSection({
   products,
   wishlistIds,
   currentUser = null,
+  title = 'پربازدیدها',
+  customProducts,
   onToggleWishlist,
   onOpenProduct,
 }: MostViewedSectionProps) {
   const drag = useDragScroll();
   const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
-  const items = products.slice(0, 10);
+  const items = customProducts !== undefined ? customProducts : products.slice(0, 10);
   if (items.length === 0) return null;
 
   return (
@@ -436,7 +447,7 @@ export function MostViewedSection({
         <div className="flex items-center justify-center gap-3">
           <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft" strokeWidth={1.8} />
           <h2 className="text-xl sm:text-2xl font-bold text-blue-600">
-            پربازدیدها
+            {title}
           </h2>
           <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft anim-delay-2" strokeWidth={1.8} />
         </div>
@@ -492,17 +503,24 @@ export function MostViewedSection({
 interface FeaturedGalleryStripProps {
   products: Product[];
   approvedReviews: ProductReview[];
+  title?: string;
+  customProducts?: Product[];
   onOpenProduct: (product: Product) => void;
 }
 
 export function FeaturedGalleryStrip({
   products,
   approvedReviews,
+  title = 'محصولات منتخب',
+  customProducts,
   onOpenProduct,
 }: FeaturedGalleryStripProps) {
   const reveal = useScrollReveal<HTMLElement>(0.05);
-  const featured = products.slice(0, 6);
-  if (featured.length < 3) return null;
+  const featured =
+    customProducts !== undefined ? customProducts : products.slice(0, 6);
+  if (customProducts !== undefined ? featured.length === 0 : featured.length < 3) {
+    return null;
+  }
 
   return (
     <section
@@ -513,7 +531,7 @@ export function FeaturedGalleryStrip({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
         <h2 className="text-lg sm:text-xl font-bold text-slate-900 text-right">
-          محصولات منتخب
+          {title}
         </h2>
 
         <div className="grid grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4">
@@ -559,17 +577,24 @@ export function FeaturedGalleryStrip({
 interface BestSellersCompactBandProps {
   products: Product[];
   currentUser?: PublicUserAccount | null;
+  title?: string;
+  customProducts?: Product[];
   onOpenProduct: (product: Product) => void;
 }
 
 export function BestSellersCompactBand({
   products,
   currentUser = null,
+  title = 'پرفروش‌ترین محصولات',
+  customProducts,
   onOpenProduct,
 }: BestSellersCompactBandProps) {
   const reveal = useScrollReveal<HTMLElement>(0.05);
   const partnerPct = getActivePartnerDiscount(currentUser);
-  const list = products.filter((p) => p.stock > 0).slice(0, 12);
+  const list =
+    customProducts !== undefined
+      ? customProducts
+      : products.filter((p) => p.stock > 0).slice(0, 12);
   if (list.length === 0) return null;
 
   return (
@@ -582,7 +607,7 @@ export function BestSellersCompactBand({
     >
       <div className="rounded-3xl bg-[#F4F5F7] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
         <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
-          پرفروش‌ترین محصولات
+          {title}
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">

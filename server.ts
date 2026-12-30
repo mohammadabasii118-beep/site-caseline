@@ -8,6 +8,7 @@ import {
   validateDiscountRule,
 } from './src/data/discounts.ts';
 import { DEFAULT_FOOTER_SETTINGS } from './src/data/footerInfo.ts';
+import { DEFAULT_STOCK_NOTICE_SETTINGS } from './src/data/stockNotice.ts';
 import {
   INITIAL_PRODUCTS,
   STORE_CATEGORIES,
@@ -23,6 +24,7 @@ import type {
   StoreBackupPayload,
   UserAccount,
 } from './src/types/store.ts';
+import { getActivePartnerDiscount } from './src/utils/productHelpers.ts';
 import {
   assertSafeDataPath,
   createAuthoritativeOrder,
@@ -46,9 +48,11 @@ import {
   sanitizeDiscountRule,
   sanitizeFooterSettings,
   sanitizeGatewayConfig,
+  sanitizeHomepageSections,
   sanitizeImageUrl,
   sanitizeProductInput,
   sanitizePublicUser,
+  sanitizeStockNoticeSettings,
   saveImageIfBase64,
   saveReceiptImageIfBase64,
   updateOrderStatusWithStock,
@@ -75,22 +79,51 @@ import {
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Session storage (user sessions in memory; admin session SHA-256 hashes persisted in data/admin-sessions.json)
+// Persistent session storage (SHA-256 hashes stored in data/admin-sessions.json & data/user-sessions.json)
 interface SessionRecord {
   role: 'admin' | 'user';
   userId?: string;
   expiresAt: number;
+  createdAt: number;
 }
 
 const sessions = new Map<string, SessionRecord>();
 const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ADMIN_COOKIE_NAME = 'caseline_admin_session';
+const USER_COOKIE_NAME = 'caseline_user_session';
 const ADMIN_SESSIONS_FILE = path.resolve(DATA_DIR, 'admin-sessions.json');
 const ADMIN_SESSIONS_TEMP = path.resolve(DATA_DIR, 'admin-sessions.json.tmp');
+const USER_SESSIONS_FILE = path.resolve(DATA_DIR, 'user-sessions.json');
+const USER_SESSIONS_TEMP = path.resolve(DATA_DIR, 'user-sessions.json.tmp');
+const ORDER_IDEMPOTENCY_FILE = path.resolve(DATA_DIR, 'order-idempotency.json');
+const ORDER_IDEMPOTENCY_TEMP = path.resolve(DATA_DIR, 'order-idempotency.json.tmp');
+const ORDER_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9_-]{8,128}$/;
 
 // Maps SHA-256(token) -> expiresAt for persistent admin sessions across PM2 restarts
 const persistedAdminSessionHashes = new Map<string, number>();
+
+// Maps SHA-256(token) -> { userId, expiresAt, createdAt } for persistent customer & promoted-admin sessions
+interface PersistedUserSession {
+  userId: string;
+  expiresAt: number;
+  createdAt: number;
+}
+const persistedUserSessions = new Map<string, PersistedUserSession>();
+
+// Persistent order idempotency store + in-flight coalescing map
+interface OrderIdempotencyEntry {
+  orderId: string;
+  userId: string;
+  mobile: string;
+  expiresAt: number;
+}
+const persistedOrderIdempotency = new Map<string, OrderIdempotencyEntry>();
+const inFlightOrderRequests = new Map<
+  string,
+  Promise<{ status: number; body: Record<string, unknown> }>
+>();
 
 function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -144,53 +177,205 @@ function savePersistedAdminSessions(): void {
   }
 }
 
+function loadPersistedUserSessions(): void {
+  try {
+    assertSafeDataPath(USER_SESSIONS_FILE);
+    if (!fs.existsSync(USER_SESSIONS_FILE)) return;
+    const raw = fs.readFileSync(USER_SESSIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Array<{
+      hash?: string;
+      userId?: string;
+      expiresAt?: number;
+      createdAt?: number;
+    }>;
+    const now = Date.now();
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (
+          entry &&
+          typeof entry.hash === 'string' &&
+          typeof entry.userId === 'string' &&
+          typeof entry.expiresAt === 'number' &&
+          entry.expiresAt > now
+        ) {
+          persistedUserSessions.set(entry.hash, {
+            userId: entry.userId,
+            expiresAt: entry.expiresAt,
+            createdAt:
+              typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
+                ? entry.createdAt
+                : entry.expiresAt - USER_SESSION_TTL_MS,
+          });
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt/missing session file
+  }
+}
+
+function savePersistedUserSessions(): void {
+  try {
+    assertSafeDataPath(USER_SESSIONS_FILE);
+    assertSafeDataPath(USER_SESSIONS_TEMP);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const list: Array<{
+      hash: string;
+      userId: string;
+      expiresAt: number;
+      createdAt: number;
+    }> = [];
+    for (const [hash, entry] of persistedUserSessions.entries()) {
+      if (entry.expiresAt > now) {
+        list.push({
+          hash,
+          userId: entry.userId,
+          expiresAt: entry.expiresAt,
+          createdAt: entry.createdAt,
+        });
+      } else {
+        persistedUserSessions.delete(hash);
+      }
+    }
+    fs.writeFileSync(USER_SESSIONS_TEMP, JSON.stringify(list), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(USER_SESSIONS_TEMP, USER_SESSIONS_FILE);
+  } catch {
+    // keep running even if disk write briefly fails
+  }
+}
+
+function loadOrderIdempotency(): void {
+  try {
+    assertSafeDataPath(ORDER_IDEMPOTENCY_FILE);
+    if (!fs.existsSync(ORDER_IDEMPOTENCY_FILE)) return;
+    const raw = fs.readFileSync(ORDER_IDEMPOTENCY_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Array<
+      OrderIdempotencyEntry & { key?: string }
+    >;
+    const now = Date.now();
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (
+          entry &&
+          typeof entry.key === 'string' &&
+          typeof entry.orderId === 'string' &&
+          typeof entry.userId === 'string' &&
+          typeof entry.mobile === 'string' &&
+          typeof entry.expiresAt === 'number' &&
+          entry.expiresAt > now
+        ) {
+          persistedOrderIdempotency.set(entry.key, {
+            orderId: entry.orderId,
+            userId: entry.userId,
+            mobile: entry.mobile,
+            expiresAt: entry.expiresAt,
+          });
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt/missing idempotency file
+  }
+}
+
+function saveOrderIdempotency(): void {
+  try {
+    assertSafeDataPath(ORDER_IDEMPOTENCY_FILE);
+    assertSafeDataPath(ORDER_IDEMPOTENCY_TEMP);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const list: Array<OrderIdempotencyEntry & { key: string }> = [];
+    for (const [key, entry] of persistedOrderIdempotency.entries()) {
+      if (entry.expiresAt > now) {
+        list.push({ key, ...entry });
+      } else {
+        persistedOrderIdempotency.delete(key);
+      }
+    }
+    fs.writeFileSync(ORDER_IDEMPOTENCY_TEMP, JSON.stringify(list), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(ORDER_IDEMPOTENCY_TEMP, ORDER_IDEMPOTENCY_FILE);
+  } catch {
+    // keep running even if disk write briefly fails
+  }
+}
+
 loadPersistedAdminSessions();
+loadPersistedUserSessions();
+loadOrderIdempotency();
 
 function createSession(role: 'admin' | 'user', userId?: string): string {
   const token = randomBytes(32).toString('hex');
+  const createdAt = Date.now();
   const ttl = role === 'admin' ? ADMIN_SESSION_TTL_MS : USER_SESSION_TTL_MS;
-  const expiresAt = Date.now() + ttl;
-  sessions.set(token, { role, userId, expiresAt });
+  const expiresAt = createdAt + ttl;
+  sessions.set(token, { role, userId, expiresAt, createdAt });
   if (role === 'admin') {
     persistedAdminSessionHashes.set(hashSessionToken(token), expiresAt);
     savePersistedAdminSessions();
+  } else if (userId) {
+    persistedUserSessions.set(hashSessionToken(token), {
+      userId,
+      expiresAt,
+      createdAt,
+    });
+    savePersistedUserSessions();
   }
   return token;
 }
 
-function setAdminSessionCookie(req: Request, res: Response, token: string): void {
-  const maxAgeSec = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
-  const isHttps =
-    req.secure ||
-    req.headers['x-forwarded-proto'] === 'https' ||
-    IS_PROD;
+function isRequestHttps(req: Request): boolean {
+  const forwarded = req.headers['x-forwarded-proto'];
+  const proto = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+    ?.split(',')[0]
+    .trim()
+    .toLowerCase();
+  return Boolean(req.secure || proto === 'https');
+}
+
+function buildSessionCookie(
+  req: Request,
+  name: string,
+  value: string,
+  maxAgeSec: number
+): string {
+  const isHttps = isRequestHttps(req);
   const parts = [
-    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${name}=${encodeURIComponent(value)}`,
     `Max-Age=${maxAgeSec}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=None',
-    'Partitioned',
   ];
-  if (isHttps) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  if (isHttps) {
+    parts.push('SameSite=None', 'Partitioned', 'Secure');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
+  res.append('Set-Cookie', buildSessionCookie(req, ADMIN_COOKIE_NAME, token, maxAgeSec));
 }
 
 function clearAdminSessionCookie(req: Request, res: Response): void {
-  const isHttps =
-    req.secure ||
-    req.headers['x-forwarded-proto'] === 'https' ||
-    IS_PROD;
-  const parts = [
-    `${ADMIN_COOKIE_NAME}=`,
-    'Max-Age=0',
-    'Path=/',
-    'HttpOnly',
-    'SameSite=None',
-    'Partitioned',
-  ];
-  if (isHttps) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  res.append('Set-Cookie', buildSessionCookie(req, ADMIN_COOKIE_NAME, '', 0));
+}
+
+function setUserSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = Math.floor(USER_SESSION_TTL_MS / 1000);
+  res.append('Set-Cookie', buildSessionCookie(req, USER_COOKIE_NAME, token, maxAgeSec));
+}
+
+function clearUserSessionCookie(req: Request, res: Response): void {
+  res.append('Set-Cookie', buildSessionCookie(req, USER_COOKIE_NAME, '', 0));
 }
 
 function getBearerToken(req: Request): string | null {
@@ -240,23 +425,58 @@ function isSameOriginRequest(req: Request): boolean {
   }
 }
 
+function resolveSessionByToken(token: string): SessionRecord | null {
+  const now = Date.now();
+  const record = sessions.get(token);
+  if (record) {
+    if (now > record.expiresAt) {
+      sessions.delete(token);
+    } else {
+      return record;
+    }
+  }
+  const hashed = hashSessionToken(token);
+  const adminExp = persistedAdminSessionHashes.get(hashed);
+  if (adminExp && adminExp > now) {
+    return {
+      role: 'admin',
+      expiresAt: adminExp,
+      createdAt: adminExp - ADMIN_SESSION_TTL_MS,
+    };
+  }
+  const persistedUser = persistedUserSessions.get(hashed);
+  if (persistedUser && persistedUser.expiresAt > now) {
+    return {
+      role: 'user',
+      userId: persistedUser.userId,
+      expiresAt: persistedUser.expiresAt,
+      createdAt: persistedUser.createdAt,
+    };
+  }
+  return null;
+}
+
 function getValidSession(req: Request): SessionRecord | null {
   const token = getBearerToken(req);
   if (token) {
-    const record = sessions.get(token);
-    if (record) {
-      if (Date.now() > record.expiresAt) {
-        sessions.delete(token);
-      } else {
-        return record;
-      }
+    return resolveSessionByToken(token);
+  }
+  return null;
+}
+
+function getValidUserSession(
+  req: Request
+): { session: SessionRecord; viaCookie: boolean } | null {
+  const bearer = getValidSession(req);
+  if (bearer && bearer.role === 'user' && bearer.userId) {
+    return { session: bearer, viaCookie: false };
+  }
+  const cookieToken = getCookieToken(req, USER_COOKIE_NAME);
+  if (cookieToken) {
+    const resolved = resolveSessionByToken(cookieToken);
+    if (resolved && resolved.role === 'user' && resolved.userId) {
+      return { session: resolved, viaCookie: true };
     }
-    const hashed = hashSessionToken(token);
-    const exp = persistedAdminSessionHashes.get(hashed);
-    if (exp && exp > Date.now()) {
-      return { role: 'admin', expiresAt: exp };
-    }
-    return null;
   }
   return null;
 }
@@ -276,37 +496,115 @@ async function getValidAdminAuthAsync(req: Request): Promise<AdminAuthCheck> {
   if (bearer && bearer.role === 'user' && bearer.userId) {
     const db = await loadDb();
     const user = db.users.find((u) => u.id === bearer.userId);
-    if (user && user.role === 'admin' && !user.isBlocked) {
+    if (
+      user &&
+      user.role === 'admin' &&
+      !user.isBlocked &&
+      (!user.passwordChangedAt || bearer.createdAt >= user.passwordChangedAt)
+    ) {
       return { ok: true, viaCookie: false, isSuperAdmin: false, userId: user.id };
     }
   }
-  const cookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
-  if (cookieToken) {
-    const hashed = hashSessionToken(cookieToken);
+  const adminCookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
+  if (adminCookieToken) {
+    const hashed = hashSessionToken(adminCookieToken);
     const exp = persistedAdminSessionHashes.get(hashed);
     if (exp && exp > Date.now()) {
       return { ok: true, viaCookie: true, isSuperAdmin: true };
     }
-    persistedAdminSessionHashes.delete(hashed);
-  }
-  return { ok: false, viaCookie: false, isSuperAdmin: false };
-}
-
-function revokeSession(req: Request): void {
-  const bearer = getBearerToken(req);
-  if (bearer) {
-    sessions.delete(bearer);
-    const hashed = hashSessionToken(bearer);
     if (persistedAdminSessionHashes.delete(hashed)) {
       savePersistedAdminSessions();
     }
   }
-  const cookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
-  if (cookieToken) {
-    sessions.delete(cookieToken);
-    const hashed = hashSessionToken(cookieToken);
-    if (persistedAdminSessionHashes.delete(hashed)) {
-      savePersistedAdminSessions();
+  const userCookieToken = getCookieToken(req, USER_COOKIE_NAME);
+  if (userCookieToken) {
+    const resolved = resolveSessionByToken(userCookieToken);
+    if (resolved && resolved.role === 'user' && resolved.userId) {
+      const db = await loadDb();
+      const user = db.users.find((u) => u.id === resolved.userId);
+      if (
+        user &&
+        user.role === 'admin' &&
+        !user.isBlocked &&
+        (!user.passwordChangedAt || resolved.createdAt >= user.passwordChangedAt)
+      ) {
+        return {
+          ok: true,
+          viaCookie: true,
+          isSuperAdmin: false,
+          userId: user.id,
+        };
+      }
+    }
+  }
+  return { ok: false, viaCookie: false, isSuperAdmin: false };
+}
+
+function revokeAllUserSessions(userId: string): void {
+  for (const [token, session] of sessions.entries()) {
+    if (session.role === 'user' && session.userId === userId) {
+      sessions.delete(token);
+    }
+  }
+  let changed = false;
+  for (const [hash, entry] of persistedUserSessions.entries()) {
+    if (entry.userId === userId) {
+      persistedUserSessions.delete(hash);
+      changed = true;
+    }
+  }
+  if (changed) savePersistedUserSessions();
+}
+
+function revokeAllAdminSessions(): void {
+  for (const [token, session] of sessions.entries()) {
+    if (session.role === 'admin') {
+      sessions.delete(token);
+    }
+  }
+  if (persistedAdminSessionHashes.size > 0) {
+    persistedAdminSessionHashes.clear();
+    savePersistedAdminSessions();
+  }
+}
+
+function revokeSession(req: Request, scope: 'all' | 'user' | 'admin' = 'all'): void {
+  const bearer = getBearerToken(req);
+  if (bearer) {
+    const existing = sessions.get(bearer);
+    if (scope === 'all' || !existing || existing.role === scope) {
+      sessions.delete(bearer);
+    }
+    const hashed = hashSessionToken(bearer);
+    if (scope === 'all' || scope === 'admin') {
+      if (persistedAdminSessionHashes.delete(hashed)) {
+        savePersistedAdminSessions();
+      }
+    }
+    if (scope === 'all' || scope === 'user') {
+      if (persistedUserSessions.delete(hashed)) {
+        savePersistedUserSessions();
+      }
+    }
+  }
+  if (scope === 'all' || scope === 'admin') {
+    const adminCookieToken = getCookieToken(req, ADMIN_COOKIE_NAME);
+    if (adminCookieToken) {
+      sessions.delete(adminCookieToken);
+      const hashed = hashSessionToken(adminCookieToken);
+      if (persistedAdminSessionHashes.delete(hashed)) {
+        savePersistedAdminSessions();
+      }
+    }
+  }
+  if (scope === 'all' || scope === 'user') {
+    const userCookieToken = getCookieToken(req, USER_COOKIE_NAME);
+    if (userCookieToken) {
+      sessions.delete(userCookieToken);
+      const hashed = hashSessionToken(userCookieToken);
+      if (persistedUserSessions.delete(hashed)) {
+        savePersistedUserSessions();
+      }
     }
   }
 }
@@ -462,24 +760,43 @@ async function requireUser(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const session = getValidSession(req);
-  if (!session || session.role !== 'user' || !session.userId) {
+  const resolved = getValidUserSession(req);
+  if (!resolved || !resolved.session.userId) {
     res.status(401).json({ error: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' });
     return;
   }
+  if (
+    resolved.viaCookie &&
+    req.method !== 'GET' &&
+    req.method !== 'HEAD' &&
+    !isSameOriginRequest(req)
+  ) {
+    res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
+    return;
+  }
   const db = await loadDb();
-  const user = db.users.find((u) => u.id === session.userId);
+  const user = db.users.find((u) => u.id === resolved.session.userId);
   if (!user) {
-    revokeSession(req);
+    revokeSession(req, 'user');
+    clearUserSessionCookie(req, res);
     res.status(401).json({ error: 'حساب کاربری پیدا نشد.' });
     return;
   }
+  if (user.passwordChangedAt && resolved.session.createdAt < user.passwordChangedAt) {
+    revokeSession(req, 'user');
+    clearUserSessionCookie(req, res);
+    res.status(401).json({
+      error: 'رمز عبور این حساب تغییر کرده است. لطفاً دوباره وارد شوید.',
+    });
+    return;
+  }
   if (user.isBlocked) {
-    revokeSession(req);
+    revokeAllUserSessions(user.id);
+    clearUserSessionCookie(req, res);
     res.status(403).json({ error: 'حساب کاربری شما توسط مدیریت مسدود شده است.' });
     return;
   }
-  req.userId = session.userId;
+  req.userId = user.id;
   next();
 }
 
@@ -542,6 +859,24 @@ app.post('/api/coupons/validate', async (req, res) => {
   const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
   const subtotal = Math.max(0, Number(req.body?.subtotal) || 0);
   const db = await loadDb();
+  const resolvedUser = getValidUserSession(req);
+  if (resolvedUser?.session.userId) {
+    const user = db.users.find((u) => u.id === resolvedUser.session.userId);
+    if (
+      user &&
+      !user.isBlocked &&
+      (!user.passwordChangedAt || resolvedUser.session.createdAt >= user.passwordChangedAt) &&
+      getActivePartnerDiscount(user) > 0
+    ) {
+      res.status(400).json({
+        valid: false,
+        rule: null,
+        discountAmount: 0,
+        error: 'کد تخفیف عمومی برای حساب‌های همکاری قابل اعمال نیست.',
+      });
+      return;
+    }
+  }
   const result = validateDiscountRule(rawCode, db.discountCodes);
   if (!result.rule) {
     res.status(400).json({
@@ -567,62 +902,177 @@ app.post('/api/coupons/validate', async (req, res) => {
 });
 
 app.post('/api/orders', async (req, res) => {
-  const session = getValidSession(req);
-  if (!session || session.role !== 'user' || !session.userId) {
+  const resolved = getValidUserSession(req);
+  if (!resolved || !resolved.session.userId) {
     res.status(401).json({
       error: 'برای تکمیل خرید و ثبت سفارش، لطفاً ابتدا وارد حساب کاربری خود شوید.',
     });
     return;
   }
-  const userId = session.userId;
-  const rawMethodId = req.body?.payment?.methodId;
-  let savedReceiptUrl: string | undefined;
-
-  if (rawMethodId === 'card_to_card') {
-    const saved = await saveReceiptImageIfBase64(
-      req.body?.payment?.receiptImageUrl
-    );
-    if (saved.error) {
-      res.status(400).json({ error: saved.error });
-      return;
-    }
-    savedReceiptUrl = saved.url;
-  } else if (req.body?.payment?.receiptImageUrl) {
-    savedReceiptUrl = await saveImageIfBase64(
-      req.body?.payment?.receiptImageUrl,
-      'receipt'
-    );
-  }
-
-  const result = await mutateDb((db) =>
-    createAuthoritativeOrder(db, {
-      items: req.body?.items,
-      customer: req.body?.customer,
-      discountCode: req.body?.discountCode ?? null,
-      shippingMethodId: req.body?.shippingMethodId,
-      payment: {
-        methodId: rawMethodId,
-        receiptRef: req.body?.payment?.receiptRef,
-        receiptImageUrl: savedReceiptUrl,
-      },
-      userId,
-    })
-  );
-  if (!result.order) {
-    if (savedReceiptUrl && typeof req.body?.payment?.receiptImageUrl === 'string' && req.body.payment.receiptImageUrl.startsWith('data:image/')) {
-      await deleteReceiptFileIfLocal(savedReceiptUrl);
-    }
-    res.status(400).json({ error: result.error || 'خطا در ثبت سفارش.' });
+  if (resolved.viaCookie && !isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
     return;
   }
-  res.status(201).json({ order: result.order });
-  void sendOrderNotificationToAdmin(result.order);
+  const userId = resolved.session.userId;
+
+  const dbAuth = await loadDb();
+  const orderOwner = dbAuth.users.find((u) => u.id === userId);
+  if (!orderOwner) {
+    revokeSession(req, 'user');
+    clearUserSessionCookie(req, res);
+    res.status(401).json({ error: 'حساب کاربری پیدا نشد.' });
+    return;
+  }
+  if (orderOwner.passwordChangedAt && resolved.session.createdAt < orderOwner.passwordChangedAt) {
+    revokeSession(req, 'user');
+    clearUserSessionCookie(req, res);
+    res.status(401).json({
+      error: 'رمز عبور این حساب تغییر کرده است. لطفاً دوباره وارد شوید.',
+    });
+    return;
+  }
+  if (orderOwner.isBlocked) {
+    revokeAllUserSessions(orderOwner.id);
+    clearUserSessionCookie(req, res);
+    res.status(403).json({ error: 'حساب کاربری شما توسط مدیریت مسدود شده است.' });
+    return;
+  }
+
+  const rawIdempotencyHeader = req.headers['idempotency-key'];
+  const idempotencyKey =
+    typeof rawIdempotencyHeader === 'string'
+      ? rawIdempotencyHeader.trim()
+      : '';
+  if (idempotencyKey && !IDEMPOTENCY_KEY_REGEX.test(idempotencyKey)) {
+    res.status(400).json({ error: 'کلید یکتای ثبت سفارش (Idempotency-Key) نامعتبر است.' });
+    return;
+  }
+  const customerMobile =
+    typeof req.body?.customer?.mobile === 'string'
+      ? req.body.customer.mobile.trim()
+      : '';
+  const scopedKey = idempotencyKey ? `${userId}:${idempotencyKey}` : '';
+
+  if (scopedKey) {
+    const existingEntry = persistedOrderIdempotency.get(scopedKey);
+    if (existingEntry && existingEntry.expiresAt > Date.now()) {
+      if (existingEntry.userId === userId) {
+        const existingOrder = dbAuth.orders.find(
+          (o) => o.id === existingEntry.orderId
+        );
+        if (existingOrder) {
+          res.status(200).json({ order: existingOrder, duplicate: true });
+          return;
+        }
+      }
+      persistedOrderIdempotency.delete(scopedKey);
+      saveOrderIdempotency();
+    }
+
+    const inFlight = inFlightOrderRequests.get(scopedKey);
+    if (inFlight) {
+      const outcome = await inFlight;
+      res.status(outcome.status).json(
+        outcome.status >= 200 && outcome.status < 300
+          ? { ...outcome.body, duplicate: true }
+          : outcome.body
+      );
+      return;
+    }
+  }
+
+  const processOrder = async (): Promise<{
+    status: number;
+    body: Record<string, unknown>;
+  }> => {
+    const rawMethodId = req.body?.payment?.methodId;
+    const rawImageInput = req.body?.payment?.receiptImageUrl;
+    let savedReceiptUrl: string | undefined;
+    let isNewlyUploadedReceipt = false;
+
+    if (rawMethodId === 'card_to_card') {
+      if (rawImageInput !== undefined && rawImageInput !== null && rawImageInput !== '') {
+        if (
+          typeof rawImageInput !== 'string' ||
+          !rawImageInput.trim().startsWith('data:image/')
+        ) {
+          return {
+            status: 400,
+            body: {
+              error:
+                'آدرس تصویر فیش واریزی نامعتبر است. لطفاً تصویر فیش را مستقیماً آپلود کنید.',
+            },
+          };
+        }
+        const saved = await saveReceiptImageIfBase64(rawImageInput);
+        if (saved.error) {
+          return { status: 400, body: { error: saved.error } };
+        }
+        savedReceiptUrl = saved.url;
+        isNewlyUploadedReceipt = Boolean(saved.url);
+      }
+    }
+
+    const result = await mutateDb((db) =>
+      createAuthoritativeOrder(db, {
+        items: req.body?.items,
+        customer: req.body?.customer,
+        discountCode: req.body?.discountCode ?? null,
+        shippingMethodId: req.body?.shippingMethodId,
+        payment: {
+          methodId: rawMethodId,
+          receiptRef: req.body?.payment?.receiptRef,
+          receiptImageUrl: savedReceiptUrl,
+          isNewlyUploadedReceipt,
+        },
+        userId,
+      })
+    );
+
+    if (!result.order) {
+      if (isNewlyUploadedReceipt && savedReceiptUrl) {
+        await deleteReceiptFileIfLocal(savedReceiptUrl);
+      }
+      return {
+        status: 400,
+        body: { error: result.error || 'خطا در ثبت سفارش.' },
+      };
+    }
+
+    if (scopedKey) {
+      persistedOrderIdempotency.set(scopedKey, {
+        orderId: result.order.id,
+        userId,
+        mobile: result.order.customer.mobile || customerMobile,
+        expiresAt: Date.now() + ORDER_IDEMPOTENCY_TTL_MS,
+      });
+      saveOrderIdempotency();
+    }
+
+    void sendOrderNotificationToAdmin(result.order);
+    return { status: 201, body: { order: result.order } };
+  };
+
+  if (scopedKey) {
+    const promise = processOrder();
+    inFlightOrderRequests.set(scopedKey, promise);
+    try {
+      const outcome = await promise;
+      res.status(outcome.status).json(outcome.body);
+    } finally {
+      inFlightOrderRequests.delete(scopedKey);
+    }
+    return;
+  }
+
+  const outcome = await processOrder();
+  res.status(outcome.status).json(outcome.body);
 });
 
 app.post('/api/orders/:id/resubmit-receipt', async (req, res) => {
   if (!checkRateLimit(req, res, 'receipt-resubmit', 15)) return;
   const orderId = String(req.params.id || '').trim();
-  const session = getValidSession(req);
+  const resolvedUser = getValidUserSession(req);
   const trackingCode =
     typeof req.body?.trackingCode === 'string'
       ? req.body.trackingCode.trim().toUpperCase()
@@ -638,11 +1088,17 @@ app.post('/api/orders/:id/resubmit-receipt', async (req, res) => {
   }
 
   let authorized = false;
-  if (session && session.role === 'user' && session.userId) {
-    const u = dbCheck.users.find((usr) => usr.id === session.userId);
-    if (u && !u.isBlocked) {
-      if (existing.userId === u.id || existing.customer.mobile === u.mobile) {
-        authorized = true;
+  if (resolvedUser && resolvedUser.session.userId) {
+    if (!resolvedUser.viaCookie || isSameOriginRequest(req)) {
+      const u = dbCheck.users.find((usr) => usr.id === resolvedUser.session.userId);
+      if (
+        u &&
+        !u.isBlocked &&
+        (!u.passwordChangedAt || resolvedUser.session.createdAt >= u.passwordChangedAt)
+      ) {
+        if (existing.userId === u.id || existing.customer.mobile === u.mobile) {
+          authorized = true;
+        }
       }
     }
   }
@@ -662,16 +1118,31 @@ app.post('/api/orders/:id/resubmit-receipt', async (req, res) => {
   }
 
   const rawImageInput = req.body?.receiptImageUrl;
-  const isNewBase64 =
-    typeof rawImageInput === 'string' && rawImageInput.startsWith('data:image/');
   let savedReceiptUrl: string | undefined;
-  if (rawImageInput) {
-    const saved = await saveReceiptImageIfBase64(rawImageInput);
-    if (saved.error) {
-      res.status(400).json({ error: saved.error });
+  let isNewlyUploadedReceipt = false;
+  if (rawImageInput !== undefined && rawImageInput !== null && rawImageInput !== '') {
+    if (typeof rawImageInput !== 'string') {
+      res.status(400).json({ error: 'فرمت تصویر فیش واریزی نامعتبر است.' });
       return;
     }
-    savedReceiptUrl = saved.url;
+    const trimmedImg = rawImageInput.trim();
+    if (trimmedImg.startsWith('data:image/')) {
+      const saved = await saveReceiptImageIfBase64(trimmedImg);
+      if (saved.error) {
+        res.status(400).json({ error: saved.error });
+        return;
+      }
+      savedReceiptUrl = saved.url;
+      isNewlyUploadedReceipt = Boolean(saved.url);
+    } else if (trimmedImg === existing.payment?.receiptImageUrl) {
+      savedReceiptUrl = trimmedImg;
+    } else {
+      res.status(400).json({
+        error:
+          'آدرس تصویر فیش واریزی نامعتبر است. لطفاً تصویر جدید فیش را آپلود کنید.',
+      });
+      return;
+    }
   }
 
   const result = await mutateDb((db) =>
@@ -681,11 +1152,12 @@ app.post('/api/orders/:id/resubmit-receipt', async (req, res) => {
           ? req.body.receiptRef
           : undefined,
       receiptImageUrl: savedReceiptUrl,
+      isNewlyUploadedReceipt,
     })
   );
 
   if (!result.order) {
-    if (isNewBase64 && savedReceiptUrl) {
+    if (isNewlyUploadedReceipt && savedReceiptUrl) {
       await deleteReceiptFileIfLocal(savedReceiptUrl);
     }
     res.status(400).json({ error: result.error || 'خطا در ارسال مجدد رسید.' });
@@ -733,6 +1205,7 @@ app.post('/api/orders/track', async (req, res) => {
 
 // Bulk tracking lookup for guest devices remembering their own order codes
 app.post('/api/orders/lookup', async (req, res) => {
+  if (!checkRateLimit(req, res, 'orders-lookup', 20)) return;
   const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
   if (entries.length === 0) {
     res.json({ orders: [] });
@@ -760,6 +1233,7 @@ app.post('/api/orders/lookup', async (req, res) => {
 });
 
 app.post('/api/reviews', async (req, res) => {
+  if (!checkRateLimit(req, res, 'public-reviews', 10)) return;
   const productId =
     typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
   const authorName =
@@ -802,6 +1276,7 @@ app.post('/api/reviews', async (req, res) => {
 });
 
 app.post('/api/stock-alerts', async (req, res) => {
+  if (!checkRateLimit(req, res, 'stock-alerts', 15)) return;
   const productId =
     typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
   const colorName =
@@ -903,6 +1378,7 @@ app.post('/api/auth/register', async (req, res) => {
   }
 
   const token = createSession('user', result.user.id);
+  setUserSessionCookie(req, res, token);
   res.status(201).json({ user: result.user, token });
 });
 
@@ -936,11 +1412,17 @@ app.post('/api/auth/login', async (req, res) => {
     return;
   }
   const token = createSession('user', user.id);
+  setUserSessionCookie(req, res, token);
   res.json({ user: sanitizePublicUser(user), token });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  revokeSession(req);
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
+    return;
+  }
+  revokeSession(req, 'user');
+  clearUserSessionCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -997,19 +1479,24 @@ app.post('/api/auth/password', requireUser, async (req: AuthedUserRequest, res) 
     res.status(400).json({ error: 'رمز عبور جدید باید حداقل ۶ کاراکتر باشد.' });
     return;
   }
+  const changedAt = Date.now();
   const { hash, salt } = await hashSecret(newPassword);
   const ok = await mutateDb((db) => {
     const user = db.users.find((u) => u.id === req.userId);
     if (!user) return false;
     user.passwordHash = hash;
     user.passwordSalt = salt;
+    user.passwordChangedAt = changedAt;
     return true;
   });
-  if (!ok) {
+  if (!ok || !req.userId) {
     res.status(404).json({ error: 'حساب کاربری پیدا نشد.' });
     return;
   }
-  res.json({ ok: true });
+  revokeAllUserSessions(req.userId);
+  const freshToken = createSession('user', req.userId);
+  setUserSessionCookie(req, res, freshToken);
+  res.json({ ok: true, token: freshToken });
 });
 
 app.post(
@@ -1179,7 +1666,11 @@ app.post('/api/admin/login', async (req, res) => {
 });
 
 app.post('/api/admin/logout', (req, res) => {
-  revokeSession(req);
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'درخواست نامعتبر (بررسی مبدأ رد شد).' });
+    return;
+  }
+  revokeSession(req, 'admin');
   clearAdminSessionCookie(req, res);
   res.json({ ok: true });
 });
@@ -1238,7 +1729,10 @@ app.post(
       updatedAt: new Date().toISOString(),
     };
   });
-  res.json({ ok: true });
+  revokeAllAdminSessions();
+  const freshToken = createSession('admin');
+  setAdminSessionCookie(req, res, freshToken);
+  res.json({ ok: true, token: freshToken });
 });
 
 app.get(
@@ -1344,11 +1838,7 @@ app.put(
 
     // Revoke active user sessions immediately when blocked
     if (hasBlocked && req.body.isBlocked) {
-      for (const [token, session] of sessions.entries()) {
-        if (session.userId === targetId) {
-          sessions.delete(token);
-        }
-      }
+      revokeAllUserSessions(targetId);
     }
 
     res.json(result);
@@ -1756,6 +2246,37 @@ app.put('/api/admin/footer', requireAdmin, async (req, res) => {
   res.json({ footerSettings });
 });
 
+app.put('/api/admin/stock-notice', requireAdmin, async (req, res) => {
+  const stockNotice = await mutateDb((db) => {
+    const clean = sanitizeStockNoticeSettings(
+      req.body?.stockNotice,
+      db.stockNotice ?? DEFAULT_STOCK_NOTICE_SETTINGS
+    );
+    if (!clean) return null;
+    db.stockNotice = clean;
+    return db.stockNotice;
+  });
+  if (!stockNotice) {
+    res.status(400).json({ error: 'تنظیمات اطلاعیه استعلام موجودی معتبر نیست.' });
+    return;
+  }
+  res.json({ stockNotice });
+});
+
+app.put('/api/admin/homepage-sections', requireAdmin, async (req, res) => {
+  const homepageSections = await mutateDb((db) => {
+    const clean = sanitizeHomepageSections(req.body?.homepageSections);
+    if (!clean) return null;
+    db.homepageSections = clean;
+    return db.homepageSections;
+  });
+  if (!homepageSections) {
+    res.status(400).json({ error: 'تنظیمات بخش‌های صفحه اصلی معتبر نیست.' });
+    return;
+  }
+  res.json({ homepageSections });
+});
+
 app.put('/api/admin/payment-methods', requireAdmin, async (req, res) => {
   const list = Array.isArray(req.body?.enabledPaymentIds)
     ? req.body.enabledPaymentIds.filter(isValidPaymentId)
@@ -1931,6 +2452,17 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
         DEFAULT_FOOTER_SETTINGS
       );
       if (f) db.footerSettings = f;
+    }
+    if (payload.stockNotice) {
+      const sn = sanitizeStockNoticeSettings(
+        payload.stockNotice,
+        DEFAULT_STOCK_NOTICE_SETTINGS
+      );
+      if (sn) db.stockNotice = sn;
+    }
+    if (Array.isArray(payload.homepageSections)) {
+      const hs = sanitizeHomepageSections(payload.homepageSections);
+      if (hs) db.homepageSections = hs;
     }
     if (Array.isArray(payload.enabledPaymentIds)) {
       const ids = payload.enabledPaymentIds.filter(isValidPaymentId);

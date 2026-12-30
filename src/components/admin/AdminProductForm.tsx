@@ -494,21 +494,21 @@ export function AdminProductForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-6" noValidate>
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-white/[0.09]">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-400 flex items-center justify-center transition-colors cursor-pointer"
             aria-label="بازگشت به فهرست محصولات"
           >
             <ArrowRight className="w-4 h-4" />
           </button>
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               {isEditing ? 'ویرایش محصول' : 'افزودن محصول جدید'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               تغییرات بلافاصله در فروشگاه و حافظه مرورگر ذخیره می‌شوند.
             </p>
           </div>
@@ -522,7 +522,7 @@ export function AdminProductForm({
             <div className="space-y-1.5 sm:col-span-2">
               <label
                 htmlFor="admin-prod-name"
-                className="block text-xs font-semibold text-slate-700"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 نام محصول
               </label>
@@ -535,21 +535,21 @@ export function AdminProductForm({
                   if (errors.name) setErrors((p) => ({ ...p, name: '' }));
                 }}
                 placeholder="مثلاً قاب چرمی مگ‌سیف آیفون ۱۶"
-                className={`w-full h-10 px-3 rounded-lg border text-sm text-slate-900 focus:outline-none transition-colors ${
+                className={`w-full h-10 px-3 rounded-lg border text-sm text-slate-900 dark:text-white focus:outline-none transition-colors ${
                   errors.name
                     ? 'border-rose-400 bg-rose-50/40'
-                    : 'border-slate-200 bg-white focus:border-blue-600'
+                    : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] focus:border-blue-600 dark:focus:border-[#6366F1]'
                 }`}
               />
               {errors.name && (
-                <p className="text-xs text-rose-600">{errors.name}</p>
+                <p className="text-xs text-rose-600 dark:text-rose-400">{errors.name}</p>
               )}
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="admin-prod-category"
-                className="block text-xs font-semibold text-slate-700"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 دسته‌بندی
               </label>
@@ -559,7 +559,7 @@ export function AdminProductForm({
                 onChange={(e) =>
                   setCategory(e.target.value as Exclude<CategoryId, 'all'>)
                 }
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 focus:border-blue-600 focus:outline-none cursor-pointer"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none cursor-pointer"
               >
                 {selectableCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -578,10 +578,10 @@ export function AdminProductForm({
 
             <div className="space-y-1.5 sm:col-span-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="block text-xs font-semibold text-slate-700">
+                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   برند / زیرمجموعه (چندانتخابی)
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
                   با افزودن مدل گوشی، برند به‌صورت خودکار انتخاب می‌شود
                 </span>
               </div>
@@ -601,14 +601,14 @@ export function AdminProductForm({
                       className={`h-9 px-3.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                         active
                           ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
                       }`}
                     >
                       <span
                         className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[10px] leading-none ${
                           active
-                            ? 'border-white bg-white text-blue-600'
-                            : 'border-slate-300 bg-white text-transparent'
+                            ? 'border-white bg-white dark:bg-[#111827] text-blue-600 dark:text-indigo-400'
+                            : 'border-slate-300 dark:border-white/[0.15] bg-white dark:bg-[#111827] text-transparent'
                         }`}
                       >
                         ✓
@@ -626,7 +626,7 @@ export function AdminProductForm({
             <div className="space-y-1.5">
               <label
                 htmlFor="admin-prod-price"
-                className="block text-xs font-semibold text-slate-700"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 قیمت (تومان)
               </label>
@@ -641,21 +641,21 @@ export function AdminProductForm({
                   if (errors.price) setErrors((p) => ({ ...p, price: '' }));
                 }}
                 placeholder="مثلاً ۷۵۰٬۰۰۰"
-                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 focus:outline-none transition-colors ${
+                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none transition-colors ${
                   errors.price
                     ? 'border-rose-400 bg-rose-50/40'
-                    : 'border-slate-200 bg-white focus:border-blue-600'
+                    : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] focus:border-blue-600 dark:focus:border-[#6366F1]'
                 }`}
               />
               {errors.price && (
-                <p className="text-xs text-rose-600">{errors.price}</p>
+                <p className="text-xs text-rose-600 dark:text-rose-400">{errors.price}</p>
               )}
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="admin-prod-original-price"
-                className="block text-xs font-semibold text-slate-700"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 قیمت قبل از تخفیف (اختیاری)
               </label>
@@ -674,14 +674,14 @@ export function AdminProductForm({
                   }
                 }}
                 placeholder="مثلاً ۹۹۰٬۰۰۰"
-                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 focus:outline-none transition-colors ${
+                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none transition-colors ${
                   errors.originalPrice
                     ? 'border-rose-400 bg-rose-50/40'
-                    : 'border-slate-200 bg-white focus:border-blue-600'
+                    : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] focus:border-blue-600 dark:focus:border-[#6366F1]'
                 }`}
               />
               {errors.originalPrice ? (
-                <p className="text-xs text-rose-600">{errors.originalPrice}</p>
+                <p className="text-xs text-rose-600 dark:text-rose-400">{errors.originalPrice}</p>
               ) : (
                 (() => {
                   const p = parsePriceInput(priceInput);
@@ -689,7 +689,7 @@ export function AdminProductForm({
                   if (p && orig && orig > p) {
                     const pct = Math.round(((orig - p) / orig) * 100);
                     return (
-                      <p className="text-[11px] font-medium text-emerald-700 tabular-nums">
+                      <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
                         {toPersianDigits(pct)}٪ تخفیف روی کارت و صفحه محصول نمایش داده می‌شود.
                       </p>
                     );
@@ -700,11 +700,11 @@ export function AdminProductForm({
             </div>
 
             {/* Dual Pricing (Optional: iPhone & Android) + Numeric Models */}
-            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
               <div className="space-y-1.5">
                 <label
                   htmlFor="admin-prod-iphone-price"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   قیمت آیفون (اختیاری - تومان)
                 </label>
@@ -720,14 +720,14 @@ export function AdminProductForm({
                     );
                   }}
                   placeholder="مثلاً ۷۹۸٬۰۰۰"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 dark:focus:border-[#6366F1]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="admin-prod-android-price"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   قیمت اندروید (اختیاری - تومان)
                 </label>
@@ -743,14 +743,14 @@ export function AdminProductForm({
                     );
                   }}
                   placeholder="مثلاً ۶۹۸٬۰۰۰"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 dark:focus:border-[#6366F1]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="admin-prod-numeric-models"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   تعداد مدل عددی (اختیاری)
                 </label>
@@ -762,7 +762,7 @@ export function AdminProductForm({
                     value={numericCountInput}
                     onChange={(e) => setNumericCountInput(e.target.value)}
                     placeholder="مثلاً ۲۰"
-                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm tabular-nums text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 dark:focus:border-[#6366F1]"
                   />
                   <button
                     type="button"
@@ -780,7 +780,7 @@ export function AdminProductForm({
                         );
                       }
                     }}
-                    className="h-10 px-2.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-xs font-semibold text-slate-700 hover:text-blue-700 whitespace-nowrap cursor-pointer"
+                    className="h-10 px-2.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] hover:bg-blue-50 dark:hover:bg-indigo-500/15 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-indigo-300 whitespace-nowrap cursor-pointer"
                   >
                     ساخت لیست
                   </button>
@@ -791,7 +791,7 @@ export function AdminProductForm({
             <div className="space-y-1.5">
               <label
                 htmlFor="admin-prod-stock"
-                className="block text-xs font-semibold text-slate-700"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 موجودی کل انبار (عدد)
               </label>
@@ -807,14 +807,14 @@ export function AdminProductForm({
                   if (errors.stock) setErrors((p) => ({ ...p, stock: '' }));
                 }}
                 placeholder="۱۰"
-                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 focus:outline-none transition-colors ${
+                className={`w-full h-10 px-3 rounded-lg border text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none transition-colors ${
                   errors.stock
                     ? 'border-rose-400 bg-rose-50/40'
-                    : 'border-slate-200 bg-white focus:border-blue-600'
+                    : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] focus:border-blue-600 dark:focus:border-[#6366F1]'
                 }`}
               />
               {errors.stock && (
-                <p className="text-xs text-rose-600">{errors.stock}</p>
+                <p className="text-xs text-rose-600 dark:text-rose-400">{errors.stock}</p>
               )}
             </div>
           </div>
@@ -823,7 +823,7 @@ export function AdminProductForm({
           <div className="space-y-1.5">
             <label
               htmlFor="admin-prod-desc"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               توضیح کوتاه محصول
             </label>
@@ -838,21 +838,21 @@ export function AdminProductForm({
                 }
               }}
               placeholder="معرفی کوتاه و ویژگی اصلی محصول..."
-              className={`w-full p-3 rounded-lg border text-sm text-slate-900 leading-relaxed focus:outline-none resize-none ${
+              className={`w-full p-3 rounded-lg border text-sm text-slate-900 dark:text-white leading-relaxed focus:outline-none resize-none ${
                 errors.description
                   ? 'border-rose-400 bg-rose-50/40'
-                  : 'border-slate-200 bg-white focus:border-blue-600'
+                  : 'border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] focus:border-blue-600 dark:focus:border-[#6366F1]'
               }`}
             />
             {errors.description && (
-              <p className="text-xs text-rose-600">{errors.description}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{errors.description}</p>
             )}
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="admin-prod-fulldesc"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               توضیحات تکمیلی (اختیاری)
             </label>
@@ -862,13 +862,13 @@ export function AdminProductForm({
               value={fullDescription}
               onChange={(e) => setFullDescription(e.target.value)}
               placeholder="جزئیات کامل‌تر برای نمایش در پنجره مشخصات محصول..."
-              className="w-full p-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 leading-relaxed focus:border-blue-600 focus:outline-none resize-none"
+              className="w-full p-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm text-slate-900 dark:text-white leading-relaxed focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none resize-none"
             />
           </div>
 
           {/* Compatible Phone Models */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200/80">
-            <p className="text-xs font-semibold text-slate-700">
+          <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-white/[0.08]">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               مدل‌های گوشی سازگار
             </p>
             <div className="flex flex-wrap gap-2">
@@ -881,8 +881,8 @@ export function AdminProductForm({
                     onClick={() => handleTogglePresetModel(preset)}
                     className={`h-8 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                       active
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        ? 'border-blue-600 dark:border-[#6366F1] bg-blue-600 dark:bg-[#6366F1] text-white'
+                        : 'border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     {preset}
@@ -903,12 +903,12 @@ export function AdminProductForm({
                   }
                 }}
                 placeholder="افزودن مدل دقیق (مثلاً آیفون ۱۶ پرو)"
-                className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="flex-1 h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs sm:text-sm text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddCustomModel}
-                className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
+                className="h-9 px-3.5 rounded-lg bg-slate-900 dark:bg-[#6366F1] hover:bg-slate-800 dark:hover:bg-indigo-500 text-white text-xs font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>افزودن مدل</span>
@@ -920,7 +920,7 @@ export function AdminProductForm({
                 {compatibleModels.map((model) => (
                   <span
                     key={model}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 text-xs font-medium"
                   >
                     <span>{model}</span>
                     <button
@@ -931,7 +931,7 @@ export function AdminProductForm({
                         )
                       }
                       aria-label={`حذف ${model}`}
-                      className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                      className="text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -940,42 +940,42 @@ export function AdminProductForm({
               </div>
             )}
             {errors.models && (
-              <p className="text-xs text-rose-600">{errors.models}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{errors.models}</p>
             )}
           </div>
 
           {/* Variant Inventory Matrix (Optional per Color × Model) */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 overflow-hidden">
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#0B0F19]/70 overflow-hidden">
             <button
               type="button"
               onClick={() => setShowVariantsMatrix((prev) => !prev)}
-              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 transition-colors"
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-white/[0.07] transition-colors"
             >
               <div>
-                <p className="text-xs font-bold text-slate-800">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                   موجودی جداگانه به تفکیک رنگ و مدل (اختیاری)
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   اگر فیلدی خالی باشد، همان موجودی کل محصول ملاک قرار می‌گیرد.
                 </p>
               </div>
               {showVariantsMatrix ? (
-                <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
               ) : (
-                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
               )}
             </button>
 
             {showVariantsMatrix && (
-              <div className="p-4 pt-2 border-t border-slate-200/70 overflow-x-auto">
+              <div className="p-4 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] overflow-x-auto">
                 {colors.length === 0 || compatibleModels.length === 0 ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     ابتدا حداقل یک رنگ و یک مدل گوشی اضافه کنید.
                   </p>
                 ) : (
                   <table className="w-full text-right text-xs">
                     <thead>
-                      <tr className="text-slate-500 border-b border-slate-200/80">
+                      <tr className="text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/[0.08]">
                         <th className="py-2 pl-2 font-semibold whitespace-nowrap">
                           رنگ / مدل
                         </th>
@@ -989,13 +989,13 @@ export function AdminProductForm({
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200/50">
+                    <tbody className="divide-y divide-slate-200/50 dark:divide-white/[0.06]">
                       {colors.map((color) => (
                         <tr key={color.name}>
-                          <td className="py-2 pl-2 whitespace-nowrap font-medium text-slate-800">
+                          <td className="py-2 pl-2 whitespace-nowrap font-medium text-slate-800 dark:text-slate-100">
                             <span className="inline-flex items-center gap-1.5">
                               <span
-                                className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                className="w-3 h-3 rounded-full border border-slate-300 dark:border-white/[0.15] shrink-0"
                                 style={{ backgroundColor: color.hex }}
                               />
                               {color.name}
@@ -1021,7 +1021,7 @@ export function AdminProductForm({
                                   }}
                                   placeholder="پیش‌فرض"
                                   aria-label={`موجودی ${color.name} ${model}`}
-                                  className="w-20 h-8 px-2 rounded-md border border-slate-200 bg-white text-center tabular-nums text-xs focus:border-blue-600 focus:outline-none"
+                                  className="w-20 h-8 px-2 rounded-md border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-center tabular-nums text-xs focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                                 />
                               </td>
                             );
@@ -1036,37 +1036,37 @@ export function AdminProductForm({
           </div>
 
           {/* Optional SEO Settings */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 overflow-hidden">
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#0B0F19]/70 overflow-hidden">
             <button
               type="button"
               onClick={() => setShowSeoPanel((prev) => !prev)}
-              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 transition-colors"
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-100/70 dark:hover:bg-white/[0.07] transition-colors"
             >
               <div className="flex items-center gap-2.5">
-                <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                <Globe className="w-4 h-4 text-blue-600 dark:text-indigo-400 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-slate-800">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                     تنظیمات سئو (اختیاری)
                   </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     عنوان گوگل، توضیحات متا و نامک آدرس برای رتبه بهتر در جستجو
                   </p>
                 </div>
               </div>
               {showSeoPanel ? (
-                <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
               ) : (
-                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
               )}
             </button>
 
             {showSeoPanel && (
-              <div className="p-4 pt-3 border-t border-slate-200/70 space-y-3.5">
+              <div className="p-4 pt-3 border-t border-slate-200/70 dark:border-white/[0.07] space-y-3.5">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="admin-prod-meta-title"
-                      className="text-xs font-semibold text-slate-700"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       عنوان سئو (Meta Title)
                     </label>
@@ -1074,7 +1074,7 @@ export function AdminProductForm({
                       className={`text-[11px] tabular-nums ${
                         metaTitle.trim().length > 60
                           ? 'text-amber-600 font-medium'
-                          : 'text-slate-400'
+                          : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
                       {toPersianDigits(metaTitle.trim().length)} / {toPersianDigits(60)}
@@ -1090,7 +1090,7 @@ export function AdminProductForm({
                         ? `مثلاً خرید ${name.trim()} | کیس لاین`
                         : 'مثلاً خرید قاب چرمی مگ‌سیف آیفون ۱۶ | کیس لاین'
                     }
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs sm:text-sm text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                   />
                 </div>
 
@@ -1098,7 +1098,7 @@ export function AdminProductForm({
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="admin-prod-meta-desc"
-                      className="text-xs font-semibold text-slate-700"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       توضیحات متا (Meta Description)
                     </label>
@@ -1106,7 +1106,7 @@ export function AdminProductForm({
                       className={`text-[11px] tabular-nums ${
                         metaDescription.trim().length > 160
                           ? 'text-amber-600 font-medium'
-                          : 'text-slate-400'
+                          : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
                       {toPersianDigits(metaDescription.trim().length)} /{' '}
@@ -1119,14 +1119,14 @@ export function AdminProductForm({
                     value={metaDescription}
                     onChange={(e) => setMetaDescription(e.target.value)}
                     placeholder="توضیح جذاب و کوتاه برای نمایش در نتایج گوگل (۱۲۰ تا ۱۶۰ کاراکتر)..."
-                    className="w-full p-2.5 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 leading-relaxed focus:border-blue-600 focus:outline-none resize-none"
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs sm:text-sm text-slate-900 dark:text-white leading-relaxed focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none resize-none"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor="admin-prod-slug"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
                     نامک آدرس صفحه (Slug)
                   </label>
@@ -1137,31 +1137,31 @@ export function AdminProductForm({
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
                     placeholder="iphone-16-magsafe-case"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-900 text-left focus:border-blue-600 focus:outline-none"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs sm:text-sm text-slate-900 dark:text-white text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                   />
-                  <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 break-all" dir="ltr">
                     /product/
                     {normalizeSlug(slug) || initialProduct?.id || 'product-id'}
                   </p>
                 </div>
 
                 {/* Live Google Search Snippet Preview */}
-                <div className="p-3 rounded-lg bg-white border border-slate-200/80 space-y-1">
-                  <p className="text-[10px] font-semibold text-slate-400">
+                <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-white/[0.08] space-y-1">
+                  <p className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
                     پیش‌نمایش در گوگل
                   </p>
                   <p
-                    className="text-[11px] text-emerald-700 truncate"
+                    className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate"
                     dir="ltr"
                   >
                     caseline.ir/product/
                     {normalizeSlug(slug) || initialProduct?.id || 'product-id'}
                   </p>
-                  <p className="text-sm font-semibold text-blue-700 line-clamp-1">
+                  <p className="text-sm font-semibold text-blue-700 dark:text-indigo-300 line-clamp-1">
                     {metaTitle.trim() ||
                       `${name.trim() || 'نام محصول'} | کیس لاین`}
                   </p>
-                  <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
                     {metaDescription.trim() ||
                       description.trim() ||
                       'توضیح کوتاه محصول در نتایج جستجوی گوگل نمایش داده می‌شود.'}
@@ -1175,10 +1175,10 @@ export function AdminProductForm({
         {/* Visual & Colors Column */}
         <div className="lg:col-span-5 space-y-5">
           {/* Image Upload & URL */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3.5">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200/80 dark:border-white/[0.08] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-slate-800">تصویر محصول</p>
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 text-xs">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">تصویر محصول</p>
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-white/[0.08] text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -1187,8 +1187,8 @@ export function AdminProductForm({
                   }}
                   className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
                     imageMode === 'upload'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   <Upload className="w-3 h-3" />
@@ -1202,8 +1202,8 @@ export function AdminProductForm({
                   }}
                   className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
                     imageMode === 'url'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   <Link2 className="w-3 h-3" />
@@ -1213,7 +1213,7 @@ export function AdminProductForm({
             </div>
 
             {/* Live Main Preview */}
-            <div className="relative aspect-[4/3] w-full rounded-lg bg-[#E7EDF3] overflow-hidden border border-slate-200/80">
+            <div className="relative aspect-[4/3] w-full rounded-lg bg-[#E7EDF3] overflow-hidden border border-slate-200/80 dark:border-white/[0.08]">
               <ProductVisual
                 product={previewProduct}
                 selectedColorHex={colors[0]?.hex}
@@ -1223,7 +1223,7 @@ export function AdminProductForm({
             {/* Gallery Thumbnails Strip */}
             {allImagesList.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-medium text-slate-500">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   تصاویر ثبت‌شده ({toPersianDigits(allImagesList.length)}) —
                   برای اصلی کردن روی ستاره بزنید:
                 </p>
@@ -1233,10 +1233,10 @@ export function AdminProductForm({
                     return (
                       <div
                         key={`${url.slice(0, 48)}-${idx}`}
-                        className={`relative aspect-square rounded-lg overflow-hidden bg-white border ${
+                        className={`relative aspect-square rounded-lg overflow-hidden bg-white dark:bg-[#111827] border ${
                           isMain
-                            ? 'border-blue-600 ring-2 ring-blue-100'
-                            : 'border-slate-200'
+                            ? 'border-blue-600 dark:border-[#6366F1] ring-2 ring-blue-100'
+                            : 'border-slate-200 dark:border-white/[0.09]'
                         }`}
                       >
                         <img
@@ -1295,7 +1295,7 @@ export function AdminProductForm({
                   type="button"
                   disabled={isCompressing}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full h-10 rounded-lg border border-dashed border-blue-400 bg-blue-50/50 hover:bg-blue-50 text-blue-700 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full h-10 rounded-lg border border-dashed border-blue-400 bg-blue-50/50 dark:bg-indigo-500/12 hover:bg-blue-50 dark:hover:bg-indigo-500/15 text-blue-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <ImagePlus className="w-4 h-4" />
                   <span>
@@ -1304,7 +1304,7 @@ export function AdminProductForm({
                       : 'انتخاب یک یا چند عکس از سیستم / گوشی'}
                   </span>
                 </button>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                   می‌توانید چند عکس را همزمان انتخاب کنید؛ همگی فشرده شده و اولین عکس به‌عنوان تصویر اصلی ثبت می‌شود.
                 </p>
               </div>
@@ -1316,12 +1316,12 @@ export function AdminProductForm({
                   value={urlDraft}
                   onChange={(e) => setUrlDraft(e.target.value)}
                   placeholder="https://example.com/product.jpg"
-                  className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 text-left focus:border-blue-600 focus:outline-none"
+                  className="flex-1 h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs text-slate-900 dark:text-white text-left focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleApplyImageUrl}
-                  className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg bg-slate-900 dark:bg-[#6366F1] hover:bg-slate-800 dark:hover:bg-indigo-500 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
                 >
                   اعمال
                 </button>
@@ -1329,18 +1329,18 @@ export function AdminProductForm({
             )}
 
             {compressedInfo && (
-              <p className="text-xs text-emerald-700 font-medium">
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                 {compressedInfo}
               </p>
             )}
             {imageError && (
-              <p className="text-xs text-rose-600">{imageError}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{imageError}</p>
             )}
           </div>
 
           {/* Custom Color Builder */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
-            <p className="text-xs font-bold text-slate-800">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200/80 dark:border-white/[0.08] space-y-3">
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
               ساخت رنگ‌بندی دلخواه
             </p>
 
@@ -1356,7 +1356,7 @@ export function AdminProductForm({
                 type="color"
                 value={newColorHex}
                 onChange={(e) => setNewColorHex(e.target.value)}
-                className="w-10 h-9 p-0.5 rounded-lg border border-slate-200 bg-white cursor-pointer shrink-0"
+                className="w-10 h-9 p-0.5 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] cursor-pointer shrink-0"
               />
               <input
                 type="text"
@@ -1369,12 +1369,12 @@ export function AdminProductForm({
                   }
                 }}
                 placeholder="نام رنگ (مثلاً آبی اقیانوسی)"
-                className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:border-blue-600 focus:outline-none min-w-0"
+                className="flex-1 h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-xs text-slate-900 dark:text-white focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none min-w-0"
               />
               <button
                 type="button"
                 onClick={handleAddColor}
-                className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                className="h-9 px-3 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
               >
                 افزودن
               </button>
@@ -1385,19 +1385,19 @@ export function AdminProductForm({
                 {colors.map((color) => (
                   <li
                     key={color.name}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-200/80 flex items-center justify-between text-xs"
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between text-xs"
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className="w-4 h-4 rounded-full border border-slate-300"
+                        className="w-4 h-4 rounded-full border border-slate-300 dark:border-white/[0.15]"
                         style={{ backgroundColor: color.hex }}
                       />
-                      <span className="font-medium text-slate-800">
+                      <span className="font-medium text-slate-800 dark:text-slate-100">
                         {color.name}
                       </span>
                       <span
                         dir="ltr"
-                        className="text-[11px] text-slate-400 tabular-nums"
+                        className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums"
                       >
                         {color.hex}
                       </span>
@@ -1406,7 +1406,7 @@ export function AdminProductForm({
                       type="button"
                       onClick={() => handleRemoveColor(color.name)}
                       aria-label={`حذف رنگ ${color.name}`}
-                      className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                      className="text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1416,24 +1416,24 @@ export function AdminProductForm({
             )}
 
             {errors.colors && (
-              <p className="text-xs text-rose-600">{errors.colors}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{errors.colors}</p>
             )}
           </div>
         </div>
       </div>
 
       {/* Form Footer Buttons */}
-      <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+      <div className="pt-4 border-t border-slate-200 dark:border-white/[0.09] flex items-center justify-end gap-2.5">
         <button
           type="button"
           onClick={onCancel}
-          className="h-11 px-5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-sm font-medium transition-colors cursor-pointer"
+          className="h-11 px-5 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-300 text-sm font-medium transition-colors cursor-pointer"
         >
           انصراف
         </button>
         <button
           type="submit"
-          className="h-11 px-6 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+          className="h-11 px-6 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 active:bg-blue-800 text-white text-sm font-semibold transition-colors cursor-pointer"
         >
           {isEditing ? 'ذخیره تغییرات محصول' : 'ثبت محصول جدید'}
         </button>

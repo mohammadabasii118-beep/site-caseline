@@ -144,29 +144,29 @@ export function AdminGatewaysManager({
   return (
     <div className="space-y-6">
       {/* Header Summary */}
-      <div className="bg-white rounded-xl border border-slate-200/90 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/90 dark:border-white/[0.08] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
             مدیریت درگاه‌ها و روش‌های پرداخت
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-2xl">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-2xl">
             هر درگاهی را که هنوز آماده ندارید با یک کلیک غیرفعال کنید و هر زمان
             قراردادتان انجام شد، کد پذیرنده را وارد کرده و دوباره فعالش کنید.
           </p>
         </div>
 
         <div className="shrink-0 text-right sm:text-left">
-          <p className="text-xs text-slate-500">روش‌های فعال فعلی</p>
-          <p className="text-xl font-bold text-blue-900 tabular-nums">
+          <p className="text-xs text-slate-500 dark:text-slate-400">روش‌های فعال فعلی</p>
+          <p className="text-xl font-bold text-blue-900 dark:text-indigo-200 tabular-nums">
             {toPersianDigits(activeCount)} از {toPersianDigits(totalCount)} روش
           </p>
         </div>
       </div>
 
       {/* Security / Honest Demo Notice */}
-      <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3.5 flex items-start gap-3">
-        <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-        <p className="text-xs text-blue-950 leading-relaxed">
+      <div className="rounded-xl border border-blue-200/80 dark:border-indigo-500/25 bg-blue-50/70 dark:bg-indigo-500/15 px-4 py-3.5 flex items-start gap-3">
+        <Info className="w-4 h-4 text-blue-700 dark:text-indigo-300 shrink-0 mt-0.5" />
+        <p className="text-xs text-blue-950 dark:text-indigo-200 leading-relaxed">
           تغییر وضعیت فعال/غیرفعال بودن درگاه‌ها فوراً در صفحه تسویه‌حساب
           مشتریان اعمال می‌شود. برای امنیت، کلیدهای محرمانه بانکی (مثل API Key
           اصلی) در آینده هنگام اتصال سرور فروشگاه روی سرور تنظیم می‌شوند و این
@@ -196,8 +196,8 @@ export function AdminGatewaysManager({
           return (
             <section
               key={method.id}
-              className={`bg-white rounded-xl border transition-colors overflow-hidden ${
-                isEnabled ? 'border-slate-200' : 'border-slate-200/70 bg-slate-50/40'
+              className={`bg-white dark:bg-[#111827] rounded-xl border transition-colors overflow-hidden ${
+                isEnabled ? 'border-slate-200 dark:border-white/[0.09]' : 'border-slate-200/70 dark:border-white/[0.07] bg-slate-50/40 dark:bg-[#0B0F19]/50'
               }`}
             >
               {/* Main Row */}
@@ -215,17 +215,17 @@ export function AdminGatewaysManager({
 
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                         {method.title}
                       </h3>
                       {method.isInstallment && (
-                        <span className="text-[11px] font-semibold text-blue-700">
+                        <span className="text-[11px] font-semibold text-blue-700 dark:text-indigo-300">
                           اقساطی ({toPersianDigits(method.installmentCount)}{' '}
                           قسط)
                         </span>
                       )}
                       {hasMerchantField && (
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
                           ·{' '}
                           {draft.mode === 'live'
                             ? 'حالت واقعی'
@@ -234,9 +234,9 @@ export function AdminGatewaysManager({
                       )}
                     </div>
 
-                    <p className="text-xs text-slate-500">{method.subtitle}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{method.subtitle}</p>
 
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 pt-0.5">
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
                           isConfigured ? 'bg-emerald-500' : 'bg-amber-400'
@@ -256,11 +256,11 @@ export function AdminGatewaysManager({
                 </div>
 
                 {/* Controls */}
-                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100 dark:border-white/[0.06]">
                   <button
                     type="button"
                     onClick={() => setExpandedId(isExpanded ? null : method.id)}
-                    className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="h-9 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-white/[0.04] text-xs font-medium text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <span>تنظیمات</span>
                     {isExpanded ? (
@@ -273,7 +273,7 @@ export function AdminGatewaysManager({
                   <div className="flex items-center gap-2.5">
                     <span
                       className={`text-xs font-semibold min-w-[48px] text-left ${
-                        isEnabled ? 'text-emerald-700' : 'text-slate-400'
+                        isEnabled ? 'text-emerald-700' : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
                       {isEnabled ? 'فعال' : 'غیرفعال'}
@@ -286,7 +286,7 @@ export function AdminGatewaysManager({
                       disabled={isLastEnabled}
                       onClick={() => onTogglePaymentMethod(method.id)}
                       className={`relative inline-flex items-center w-11 h-6 p-0.5 rounded-full transition-colors shrink-0 ${
-                        isEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                        isEnabled ? 'bg-blue-600 dark:bg-[#6366F1]' : 'bg-slate-300 dark:bg-white/20'
                       } ${
                         isLastEnabled
                           ? 'opacity-60 cursor-not-allowed'
@@ -304,7 +304,7 @@ export function AdminGatewaysManager({
               </div>
 
               {isLastEnabled && (
-                <p className="px-5 pb-3 text-[11px] text-amber-700">
+                <p className="px-5 pb-3 text-[11px] text-amber-700 dark:text-amber-300">
                   برای جلوگیری از بسته شدن سبد خرید، حداقل یک روش پرداخت باید
                   فعال بماند.
                 </p>
@@ -312,13 +312,13 @@ export function AdminGatewaysManager({
 
               {/* Expandable Config Drawer */}
               {isExpanded && (
-                <div className="border-t border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+                <div className="border-t border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#0B0F19]/70 p-4 sm:p-5 space-y-4">
                   {method.id === 'card_to_card' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <label
                           htmlFor="gw-card-bank"
-                          className="block text-xs font-semibold text-slate-700"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                         >
                           نام بانک
                         </label>
@@ -328,14 +328,14 @@ export function AdminGatewaysManager({
                           value={bankDraft}
                           onChange={(e) => setBankDraft(e.target.value)}
                           placeholder="مثلاً بانک ملی"
-                          className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                         />
                       </div>
 
                       <div className="space-y-1">
                         <label
                           htmlFor="gw-card-number"
-                          className="block text-xs font-semibold text-slate-700"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                         >
                           شماره کارت ۱۶ رقمی
                         </label>
@@ -346,14 +346,14 @@ export function AdminGatewaysManager({
                           value={cardNumberDraft}
                           onChange={(e) => setCardNumberDraft(e.target.value)}
                           placeholder="6037-9979-0000-0000"
-                          className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-left tabular-nums focus:border-blue-600 focus:outline-none"
+                          className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm text-left tabular-nums focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                         />
                       </div>
 
                       <div className="space-y-1">
                         <label
                           htmlFor="gw-card-holder"
-                          className="block text-xs font-semibold text-slate-700"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                         >
                           نام صاحب حساب
                         </label>
@@ -363,7 +363,7 @@ export function AdminGatewaysManager({
                           value={cardHolderDraft}
                           onChange={(e) => setCardHolderDraft(e.target.value)}
                           placeholder="نام کامل یا فروشگاه"
-                          className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -374,7 +374,7 @@ export function AdminGatewaysManager({
                           <div className="space-y-1 sm:col-span-2">
                             <label
                               htmlFor={`gw-merchant-${method.id}`}
-                              className="block text-xs font-semibold text-slate-700"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                             >
                               {MERCHANT_LABEL_BY_ID[method.id]}
                             </label>
@@ -393,14 +393,14 @@ export function AdminGatewaysManager({
                                 }))
                               }
                               placeholder={MERCHANT_PLACEHOLDER_BY_ID[method.id]}
-                              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-left tabular-nums focus:border-blue-600 focus:outline-none"
+                              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm text-left tabular-nums focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                             />
                           </div>
 
                           <div className="space-y-1">
                             <label
                               htmlFor={`gw-mode-${method.id}`}
-                              className="block text-xs font-semibold text-slate-700"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                             >
                               وضعیت اجرا
                             </label>
@@ -416,7 +416,7 @@ export function AdminGatewaysManager({
                                   },
                                 }))
                               }
-                              className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm focus:border-blue-600 focus:outline-none cursor-pointer"
+                              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none cursor-pointer"
                             >
                               <option value="sandbox">
                                 آزمایشی (تست بدون کسر پول)
@@ -436,7 +436,7 @@ export function AdminGatewaysManager({
                       >
                         <label
                           htmlFor={`gw-note-${method.id}`}
-                          className="block text-xs font-semibold text-slate-700"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                         >
                           یادداشت مدیریتی (اختیاری)
                         </label>
@@ -458,15 +458,15 @@ export function AdminGatewaysManager({
                               ? 'مثلاً فقط ویژه تهران و کرج'
                               : 'مثلاً تاریخ قرارداد یا نام کارشناس پشتیبانی'
                           }
-                          className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#111827] text-sm focus:border-blue-600 dark:focus:border-[#6366F1] focus:outline-none"
                         />
                       </div>
                     </div>
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                      <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      <ShieldCheck className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                       <span>
                         {method.id === 'card_to_card'
                           ? 'اطلاعات حساب فوراً در مرحله پرداخت کارت‌به‌کارت نمایش داده می‌شود.'
@@ -476,7 +476,7 @@ export function AdminGatewaysManager({
 
                     <div className="flex items-center gap-3">
                       {savedNoticeId === method.id && (
-                        <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1">
+                        <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           ذخیره شد
                         </span>
@@ -502,7 +502,7 @@ export function AdminGatewaysManager({
                           }
                           showSavedNotice(method.id);
                         }}
-                        className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                        className="h-9 px-4 rounded-lg bg-blue-600 dark:bg-[#6366F1] hover:bg-blue-700 dark:hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                       >
                         ذخیره تنظیمات
                       </button>
