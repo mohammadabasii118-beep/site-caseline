@@ -63,7 +63,37 @@ export function Footer({
       Boolean(item.href)
   );
 
+  const DEFAULT_ENAMAD_ID = '8004176';
+  const DEFAULT_ENAMAD_CODE = 'Hv3ZiUaOwLn1YZwvDtxJt9kEXUGKEfRV';
   const safeEnamadUrl = sanitizeExternalUrl(footerSettings.enamadUrl);
+  const enamadTargetUrl =
+    safeEnamadUrl ||
+    `https://trustseal.enamad.ir/?id=${DEFAULT_ENAMAD_ID}&Code=${DEFAULT_ENAMAD_CODE}`;
+
+  const enamadSeal = (() => {
+    try {
+      const parsed = new URL(enamadTargetUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'enamad.ir' || host.endsWith('.enamad.ir')) {
+        const id = parsed.searchParams.get('id') || DEFAULT_ENAMAD_ID;
+        const code =
+          parsed.searchParams.get('Code') ||
+          parsed.searchParams.get('code') ||
+          DEFAULT_ENAMAD_CODE;
+        if (/^\d+$/.test(id) && /^[A-Za-z0-9]+$/.test(code)) {
+          return {
+            href: `https://trustseal.enamad.ir/?id=${id}&Code=${code}`,
+            imgSrc: `https://trustseal.enamad.ir/logo.aspx?id=${id}&Code=${code}`,
+            code,
+          };
+        }
+      }
+    } catch {
+      // fall through to default link rendering
+    }
+    return null;
+  })();
+
   const telHref = footerSettings.phone.replace(/[^\d+]/g, '');
 
   const handleNewsletterSubmit = (e: FormEvent) => {
@@ -97,16 +127,41 @@ export function Footer({
             <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xs">
               {footerSettings.tagline || 'کیس لاین؛ فروشگاه اینترنتی قاب گوشی و لوازم جانبی'}
             </p>
-            {safeEnamadUrl && (
-              <a
-                href={safeEnamadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 pt-2 text-xs text-neutral-300 hover:text-white transition-colors"
-              >
-                <ShieldCheck className="w-4 h-4 text-blue-400" />
-                <span>{footerSettings.enamadLabel || 'نماد اعتماد الکترونیک'}</span>
-              </a>
+            {enamadSeal ? (
+              <div className="pt-2">
+                <a
+                  referrerPolicy="origin"
+                  target="_blank"
+                  href={enamadSeal.href}
+                  aria-label={
+                    footerSettings.enamadLabel || 'نماد اعتماد الکترونیک (اینماد)'
+                  }
+                  className="inline-flex items-center justify-center rounded-xl bg-white p-2 shadow-sm hover:shadow-md transition-shadow"
+                >
+                  <img
+                    referrerPolicy="origin"
+                    src={enamadSeal.imgSrc}
+                    alt=""
+                    className="w-[88px] h-[96px] object-contain"
+                    style={{ cursor: 'pointer' }}
+                    {...({ code: enamadSeal.code } as Record<string, string>)}
+                  />
+                </a>
+              </div>
+            ) : (
+              safeEnamadUrl && (
+                <a
+                  href={safeEnamadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 pt-2 text-xs text-neutral-300 hover:text-white transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4 text-blue-400" />
+                  <span>
+                    {footerSettings.enamadLabel || 'نماد اعتماد الکترونیک'}
+                  </span>
+                </a>
+              )
             )}
           </div>
 

@@ -12,7 +12,8 @@ export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
   instagramUrl: '',
   telegramUrl: '',
   whatsappUrl: '',
-  enamadUrl: '',
+  enamadUrl:
+    'https://trustseal.enamad.ir/?id=8004176&Code=Hv3ZiUaOwLn1YZwvDtxJt9kEXUGKEfRV',
   enamadLabel: 'نماد اعتماد الکترونیک (اینماد)',
   copyrightText: 'تمامی حقوق مادی و معنوی این وب‌سایت متعلق به فروشگاه «کیس لاین» است.',
 };
