@@ -56,17 +56,10 @@ export function StockNotice({ settings }: StockNoticeProps) {
 
   useEffect(() => {
     if (!settings.enabled || !isModal || modalDismissed) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        dismissModal();
-      }
-    };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
     };
   }, [settings.enabled, isModal, modalDismissed]);
 
@@ -152,19 +145,15 @@ export function StockNotice({ settings }: StockNoticeProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="stock-notice-title"
-      onClick={dismissModal}
-      className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-page-enter w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
-      >
-        <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3">
+      <div className="animate-page-enter w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+        <div className="px-5 py-5 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
               <BellRing className="w-5 h-5" strokeWidth={2} />
             </span>
-            <div className="space-y-1 text-right">
+            <div className="space-y-1.5 text-right">
               <h2
                 id="stock-notice-title"
                 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug"
@@ -181,14 +170,15 @@ export function StockNotice({ settings }: StockNoticeProps) {
             type="button"
             onClick={dismissModal}
             aria-label="بستن اطلاعیه"
-            className="w-9 h-9 -mt-1 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            title="بستن"
+            className="w-10 h-10 -mt-1 -ml-1 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 inline-flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" strokeWidth={2.2} />
           </button>
         </div>
 
         {hasContactButtons && (
-          <div className="px-5 pb-4 flex flex-col gap-2">
+          <div className="px-5 pb-5 flex flex-col gap-2">
             {instagramHref && (
               <a
                 href={instagramHref}
@@ -227,16 +217,6 @@ export function StockNotice({ settings }: StockNoticeProps) {
             )}
           </div>
         )}
-
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
-          <button
-            type="button"
-            onClick={dismissModal}
-            className="h-10 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-          >
-            متوجه شدم
-          </button>
-        </div>
       </div>
     </div>
   );

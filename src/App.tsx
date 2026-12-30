@@ -1894,7 +1894,7 @@ export default function App() {
 
         {route.name === 'home' && !isCatalogView && (
           <div className="bg-white">
-            <StockNotice settings={stockNotice} />
+            {hasLoadedStore && <StockNotice settings={stockNotice} />}
             <QuickHighlightsBar
               footerSettings={footerSettings}
               onScrollToContact={() => {
