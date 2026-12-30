@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BellRing, Instagram, Phone, Send, X } from 'lucide-react';
 import {
   resolveInstagramHref,
@@ -138,9 +139,9 @@ export function StockNotice({ settings }: StockNoticeProps) {
     );
   }
 
-  if (modalDismissed) return null;
+  if (modalDismissed || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -218,6 +219,7 @@ export function StockNotice({ settings }: StockNoticeProps) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
