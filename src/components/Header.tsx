@@ -143,7 +143,7 @@ export function Header({
         style={{ backgroundImage: 'var(--season-header-tint)' }}
       >
         {partnerPct > 0 && (
-          <div className="relative z-10 season-accent-bg text-white text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
+          <div className="relative z-10 season-accent-bg text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
             حساب همکاری فعال | {toPersianDigits(partnerPct)}٪ تخفیف روی تمامی محصولات
           </div>
         )}
@@ -209,7 +209,7 @@ export function Header({
               <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={1.9} />
               <span
                 key={cartCount}
-                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full season-accent-bg text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white transition-colors duration-300 ${
+                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full season-accent-bg text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white transition-colors duration-300 ${
                   cartCount > 0 ? 'animate-cart-bump' : ''
                 }`}
               >

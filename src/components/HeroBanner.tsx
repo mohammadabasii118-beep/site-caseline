@@ -60,7 +60,7 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
 
             <div className="animate-fade-up anim-delay-2 pt-2 flex justify-center">
               <span
-                className="cta-sheen season-accent-bg h-11 px-7 rounded-full text-white text-sm font-bold transition-all duration-200 group-hover:-translate-y-0.5 group-active:scale-95 inline-flex items-center gap-2 whitespace-nowrap shadow-sm"
+                className="cta-sheen season-accent-bg h-11 px-7 rounded-full text-sm font-bold transition-all duration-200 group-hover:-translate-y-0.5 group-active:scale-95 inline-flex items-center gap-2 whitespace-nowrap shadow-sm"
                 style={{
                   boxShadow: '0 10px 24px -10px var(--season-glow)',
                 }}
