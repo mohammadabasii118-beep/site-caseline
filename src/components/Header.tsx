@@ -139,8 +139,8 @@ export function Header({
   return (
     <>
       <header
-        className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-100/80 md:border-b-0"
-        style={{ backgroundImage: 'var(--season-header-tint)' }}
+        className="sticky top-0 z-30 backdrop-blur-md border-b border-slate-900/[0.06] md:border-b-0"
+        style={{ background: 'var(--season-header-tint)' }}
       >
         {partnerPct > 0 && (
           <div className="relative z-10 season-accent-bg text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
@@ -248,7 +248,7 @@ export function Header({
         </div>
 
         {/* Desktop Row 2: Secondary Nav Strip */}
-        <div className="relative z-10 hidden md:block border-y border-slate-100/80 bg-white/75 backdrop-blur-[2px]">
+        <div className="relative z-10 hidden md:block border-y border-slate-900/[0.06]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between text-[13px] font-medium text-slate-600">
             <nav aria-label="منوی اصلی" className="flex items-center gap-5">
               <button

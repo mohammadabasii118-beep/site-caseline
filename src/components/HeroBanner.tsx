@@ -19,7 +19,6 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
     <section
       aria-label="بنر اصلی فروشگاه کیس لاین"
       className="relative w-full overflow-hidden"
-      style={{ backgroundImage: 'var(--season-hero-gradient)' }}
     >
       <div
         role="button"
@@ -32,7 +31,7 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
           }
         }}
         aria-label="مشاهده همه محصولات فروشگاه"
-        className="group relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-6 sm:pb-12 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
+        className="group relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-6 sm:pb-12 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
       >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-4 items-center">
           {/* Right Side (RTL): Clean Bold Headline + Subtitle + Pill CTA */}
@@ -71,14 +70,16 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
             </div>
           </div>
 
-          {/* Left Side (RTL): Seamless Cutout Studio Trio on Pure White */}
-          <div className="md:col-span-7 order-2 flex items-center justify-center animate-hero-image">
-            <div className="w-full max-w-[540px] animate-hero-float">
-              <img
-                src={heroCasesStudio}
-                alt="مجموعه قاب‌های منتخب کیس لاین"
-                className="w-full h-auto object-contain mix-blend-multiply select-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-              />
+          {/* Left Side (RTL): Seamless Cutout Studio Trio blended into the page background */}
+          <div className="md:col-span-7 order-2 flex items-center justify-center mix-blend-multiply">
+            <div className="w-full max-w-[540px] animate-hero-image">
+              <div className="animate-hero-float">
+                <img
+                  src={heroCasesStudio}
+                  alt="مجموعه قاب‌های منتخب کیس لاین"
+                  className="w-full h-auto object-contain select-none transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                />
+              </div>
             </div>
           </div>
         </div>

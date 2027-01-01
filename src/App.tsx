@@ -1715,7 +1715,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-white text-slate-900">
+    <div className="relative isolate min-h-screen flex flex-col text-slate-900">
       <SeasonalEffects
         season={activeSeason}
         enabled={seasonalTheme.enableEffects}
@@ -1761,7 +1761,7 @@ export default function App() {
         }}
       />
 
-      <main className="relative z-10 flex-1">
+      <main className="flex-1">
         <div
           key={
             route.name === 'product'
