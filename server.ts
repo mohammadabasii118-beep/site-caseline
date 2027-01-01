@@ -8,6 +8,7 @@ import {
   validateDiscountRule,
 } from './src/data/discounts.ts';
 import { DEFAULT_FOOTER_SETTINGS } from './src/data/footerInfo.ts';
+import { DEFAULT_SEASONAL_THEME_SETTINGS } from './src/data/seasonalTheme.ts';
 import { DEFAULT_STOCK_NOTICE_SETTINGS } from './src/data/stockNotice.ts';
 import {
   INITIAL_PRODUCTS,
@@ -52,6 +53,7 @@ import {
   sanitizeImageUrl,
   sanitizeProductInput,
   sanitizePublicUser,
+  sanitizeSeasonalThemeSettings,
   sanitizeStockNoticeSettings,
   saveImageIfBase64,
   saveReceiptImageIfBase64,
@@ -2277,6 +2279,23 @@ app.put('/api/admin/homepage-sections', requireAdmin, async (req, res) => {
   res.json({ homepageSections });
 });
 
+app.put('/api/admin/seasonal-theme', requireAdmin, async (req, res) => {
+  const seasonalTheme = await mutateDb((db) => {
+    const clean = sanitizeSeasonalThemeSettings(
+      req.body?.seasonalTheme,
+      db.seasonalTheme ?? DEFAULT_SEASONAL_THEME_SETTINGS
+    );
+    if (!clean) return null;
+    db.seasonalTheme = clean;
+    return db.seasonalTheme;
+  });
+  if (!seasonalTheme) {
+    res.status(400).json({ error: 'تنظیمات تم چهارفصل معتبر نیست.' });
+    return;
+  }
+  res.json({ seasonalTheme });
+});
+
 app.put('/api/admin/payment-methods', requireAdmin, async (req, res) => {
   const list = Array.isArray(req.body?.enabledPaymentIds)
     ? req.body.enabledPaymentIds.filter(isValidPaymentId)
@@ -2463,6 +2482,13 @@ app.post('/api/admin/restore', requireAdmin, async (req, res) => {
     if (Array.isArray(payload.homepageSections)) {
       const hs = sanitizeHomepageSections(payload.homepageSections);
       if (hs) db.homepageSections = hs;
+    }
+    if (payload.seasonalTheme) {
+      const st = sanitizeSeasonalThemeSettings(
+        payload.seasonalTheme,
+        DEFAULT_SEASONAL_THEME_SETTINGS
+      );
+      if (st) db.seasonalTheme = st;
     }
     if (Array.isArray(payload.enabledPaymentIds)) {
       const ids = payload.enabledPaymentIds.filter(isValidPaymentId);

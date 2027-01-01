@@ -1,14 +1,22 @@
 import { ArrowLeft } from 'lucide-react';
 import heroCasesStudio from '../assets/images/hero_cases_studio_1798228826625.jpg';
 import { DEFAULT_HERO_BANNER } from '../data/shipping';
-import type { HeroBannerSettings } from '../types/store';
+import type { HeroBannerSettings, SeasonId } from '../types/store';
+import { SeasonalEffects } from './SeasonalEffects';
 
 interface HeroBannerProps {
   settings?: HeroBannerSettings;
+  season?: SeasonId | null;
+  enableEffects?: boolean;
   onBrowseProducts: () => void;
 }
 
-export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
+export function HeroBanner({
+  settings,
+  season = null,
+  enableEffects = false,
+  onBrowseProducts,
+}: HeroBannerProps) {
   const banner = settings || DEFAULT_HERO_BANNER;
   const ctaLabel = banner.ctaLabel?.trim() || 'مشاهده مدل‌ها';
   const isCustomHeadline =
@@ -19,7 +27,13 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
     <section
       aria-label="بنر اصلی فروشگاه کیس لاین"
       className="relative w-full bg-white overflow-hidden"
+      style={{ backgroundImage: 'var(--season-hero-gradient)' }}
     >
+      <SeasonalEffects
+        season={season}
+        enabled={Boolean(enableEffects)}
+        variant="hero"
+      />
       <div
         role="button"
         tabIndex={0}
@@ -31,7 +45,7 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
           }
         }}
         aria-label="مشاهده همه محصولات فروشگاه"
-        className="group max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-6 sm:pb-12 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
+        className="group relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-6 sm:pb-12 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
       >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-4 items-center">
           {/* Right Side (RTL): Clean Bold Headline + Subtitle + Pill CTA */}
@@ -45,7 +59,9 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
                 کیس لاین،
                 <br />
                 به وسعت{' '}
-                <span className="text-blue-600">هر سلیقه</span>
+                <span className="season-accent-text transition-colors duration-300">
+                  هر سلیقه
+                </span>
               </h1>
             )}
 
@@ -56,7 +72,12 @@ export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
             </p>
 
             <div className="animate-fade-up anim-delay-2 pt-2 flex justify-center">
-              <span className="cta-sheen h-11 px-7 rounded-full bg-blue-600 group-hover:bg-blue-700 group-hover:shadow-[0_10px_24px_-8px_rgba(37,99,235,0.55)] text-white text-sm font-bold transition-all duration-200 group-hover:-translate-y-0.5 group-active:scale-95 inline-flex items-center gap-2 whitespace-nowrap">
+              <span
+                className="cta-sheen season-accent-bg h-11 px-7 rounded-full text-white text-sm font-bold transition-all duration-200 group-hover:-translate-y-0.5 group-active:scale-95 inline-flex items-center gap-2 whitespace-nowrap shadow-sm"
+                style={{
+                  boxShadow: '0 10px 24px -10px var(--season-glow)',
+                }}
+              >
                 <span>{ctaLabel}</span>
                 <ArrowLeft className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:-translate-x-1" strokeWidth={2.2} />
               </span>

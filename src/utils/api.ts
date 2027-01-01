@@ -17,6 +17,7 @@ import type {
   Product,
   ProductReview,
   ReviewStatus,
+  SeasonalThemeSettings,
   ShippingMethodId,
   ShippingSettings,
   StockAlert,
@@ -60,6 +61,7 @@ export interface PublicStoreSnapshot {
   footerSettings: FooterSettings;
   homepageSections?: HomepageSectionConfig[];
   stockNotice?: StockNoticeSettings;
+  seasonalTheme?: SeasonalThemeSettings;
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   approvedReviews: ProductReview[];
@@ -84,6 +86,7 @@ export interface AdminStateSnapshot {
   footerSettings: FooterSettings;
   homepageSections?: HomepageSectionConfig[];
   stockNotice?: StockNoticeSettings;
+  seasonalTheme?: SeasonalThemeSettings;
   shippingSettings: ShippingSettings;
   heroBanner: HeroBannerSettings;
   usersCount: number;
@@ -621,6 +624,16 @@ export const adminApi = {
     return apiRequest(
       '/api/admin/homepage-sections',
       { method: 'PUT', body: JSON.stringify({ homepageSections }) },
+      'admin'
+    );
+  },
+
+  saveSeasonalTheme(
+    seasonalTheme: SeasonalThemeSettings
+  ): Promise<{ seasonalTheme: SeasonalThemeSettings }> {
+    return apiRequest(
+      '/api/admin/seasonal-theme',
+      { method: 'PUT', body: JSON.stringify({ seasonalTheme }) },
       'admin'
     );
   },

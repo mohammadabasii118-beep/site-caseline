@@ -11,6 +11,10 @@ import {
 import { DEFAULT_FOOTER_SETTINGS } from '../src/data/footerInfo.ts';
 import { DEFAULT_HOMEPAGE_SECTIONS } from '../src/data/homepageSections.ts';
 import {
+  DEFAULT_SEASONAL_THEME_SETTINGS,
+  SEASON_IDS,
+} from '../src/data/seasonalTheme.ts';
+import {
   DEFAULT_STOCK_NOTICE_SETTINGS,
   resolveInstagramHref,
   resolveTelegramHref,
@@ -52,6 +56,8 @@ import type {
   Product,
   ProductReview,
   ReviewStatus,
+  SeasonalThemeSettings,
+  SeasonId,
   ShippingMethodId,
   ShippingSettings,
   StockAlert,
@@ -96,6 +102,7 @@ export interface ServerDatabaseSchema {
   footerSettings: FooterSettings;
   homepageSections: HomepageSectionConfig[];
   stockNotice: StockNoticeSettings;
+  seasonalTheme: SeasonalThemeSettings;
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
   gatewayConfigs: GatewayConfigsMap;
@@ -518,6 +525,7 @@ function createInitialDb(): ServerDatabaseSchema {
     footerSettings: structuredClone(DEFAULT_FOOTER_SETTINGS),
     homepageSections: structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
     stockNotice: structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
+    seasonalTheme: structuredClone(DEFAULT_SEASONAL_THEME_SETTINGS),
     enabledPaymentIds: structuredClone(DEFAULT_ENABLED_PAYMENT_IDS),
     cardToCardInfo: structuredClone(DEFAULT_CARD_TO_CARD_INFO),
     gatewayConfigs: structuredClone(DEFAULT_GATEWAY_CONFIGS),
@@ -602,6 +610,11 @@ export async function loadDb(): Promise<ServerDatabaseSchema> {
           parsed.stockNotice,
           base.stockNotice
         ) ?? base.stockNotice,
+      seasonalTheme:
+        sanitizeSeasonalThemeSettings(
+          parsed.seasonalTheme,
+          base.seasonalTheme
+        ) ?? base.seasonalTheme,
       enabledPaymentIds:
         Array.isArray(parsed.enabledPaymentIds) &&
         parsed.enabledPaymentIds.length > 0
@@ -725,6 +738,11 @@ export function getPublicStoreSnapshot(db: ServerDatabaseSchema) {
       sanitizeHomepageSections(db.homepageSections) ??
       structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
     stockNotice: db.stockNotice ?? structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
+    seasonalTheme:
+      sanitizeSeasonalThemeSettings(
+        db.seasonalTheme,
+        DEFAULT_SEASONAL_THEME_SETTINGS
+      ) ?? structuredClone(DEFAULT_SEASONAL_THEME_SETTINGS),
     shippingSettings: db.shippingSettings,
     heroBanner: db.heroBanner,
     approvedReviews: db.reviews.filter((r) => r.status === 'approved'),
@@ -782,6 +800,11 @@ export function getBackupPayload(db: ServerDatabaseSchema): StoreBackupPayload {
       sanitizeHomepageSections(db.homepageSections) ??
       structuredClone(DEFAULT_HOMEPAGE_SECTIONS),
     stockNotice: db.stockNotice ?? structuredClone(DEFAULT_STOCK_NOTICE_SETTINGS),
+    seasonalTheme:
+      sanitizeSeasonalThemeSettings(
+        db.seasonalTheme,
+        DEFAULT_SEASONAL_THEME_SETTINGS
+      ) ?? structuredClone(DEFAULT_SEASONAL_THEME_SETTINGS),
     enabledPaymentIds: db.enabledPaymentIds,
     cardToCardInfo: db.cardToCardInfo,
     gatewayConfigs: db.gatewayConfigs,
@@ -1733,6 +1756,32 @@ export function sanitizeStockNoticeSettings(
     telegramUrl: rawTelegram ? resolveTelegramHref(rawTelegram).slice(0, 240) : '',
     phoneNumber: rawPhone.replace(/[^0-9+\-\s()]/g, '').trim().slice(0, 32),
     displayMode: s.displayMode === 'banner' ? 'banner' : 'modal',
+  };
+}
+
+export function sanitizeSeasonalThemeSettings(
+  raw: unknown,
+  fallback: SeasonalThemeSettings = DEFAULT_SEASONAL_THEME_SETTINGS
+): SeasonalThemeSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<SeasonalThemeSettings>;
+  const mode =
+    s.mode === 'manual' || s.mode === 'off' || s.mode === 'auto'
+      ? s.mode
+      : fallback.mode;
+  const manualSeason: SeasonId =
+    typeof s.manualSeason === 'string' &&
+    SEASON_IDS.includes(s.manualSeason as SeasonId)
+      ? (s.manualSeason as SeasonId)
+      : fallback.manualSeason;
+  const enableEffects =
+    typeof s.enableEffects === 'boolean'
+      ? s.enableEffects
+      : fallback.enableEffects;
+  return {
+    mode,
+    manualSeason,
+    enableEffects,
   };
 }
 

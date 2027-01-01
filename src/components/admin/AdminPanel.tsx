@@ -62,6 +62,7 @@ import type {
   Product,
   ProductReview,
   ReviewStatus,
+  SeasonalThemeSettings,
   ShippingSettings,
   StockAlert,
   StockNoticeSettings,
@@ -83,6 +84,7 @@ import { AdminHomepageSectionsManager } from './AdminHomepageSectionsManager';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminProductForm } from './AdminProductForm';
 import { AdminReviewsAlertsManager } from './AdminReviewsAlertsManager';
+import { AdminSeasonalThemeCard } from './AdminSeasonalThemeCard';
 import { AdminShippingManager } from './AdminShippingManager';
 import { AdminStockNoticeCard } from './AdminStockNoticeCard';
 import { AdminStoreTools } from './AdminStoreTools';
@@ -236,6 +238,8 @@ interface AdminPanelProps {
   onResetFooterSettings: () => void;
   stockNotice: StockNoticeSettings;
   onSaveStockNotice: (next: StockNoticeSettings) => Promise<void> | void;
+  seasonalTheme: SeasonalThemeSettings;
+  onSaveSeasonalTheme: (next: SeasonalThemeSettings) => Promise<void> | void;
   homepageSections: HomepageSectionConfig[];
   onSaveHomepageSections: (
     next: HomepageSectionConfig[]
@@ -346,6 +350,8 @@ export function AdminPanel({
   onResetFooterSettings,
   stockNotice,
   onSaveStockNotice,
+  seasonalTheme,
+  onSaveSeasonalTheme,
   homepageSections,
   onSaveHomepageSections,
   reviews,
@@ -2650,6 +2656,12 @@ export function AdminPanel({
               {/* TAB 4: SETTINGS */}
               {activeTab === 'settings' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="lg:col-span-2">
+                    <AdminSeasonalThemeCard
+                      settings={seasonalTheme}
+                      onSave={onSaveSeasonalTheme}
+                    />
+                  </div>
                   <AdminStockNoticeCard
                     settings={stockNotice}
                     onSave={onSaveStockNotice}

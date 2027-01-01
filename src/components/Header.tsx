@@ -15,6 +15,7 @@ import type {
   CategoryDefinition,
   CategoryId,
   ProductBrand,
+  SeasonId,
 } from '../types/store';
 import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
@@ -23,6 +24,7 @@ import {
   getActivePartnerDiscount,
 } from '../utils/productHelpers';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SeasonalEffects } from './SeasonalEffects';
 
 interface HeaderProps {
   searchQuery: string;
@@ -43,6 +45,8 @@ interface HeaderProps {
   onResetHome: () => void;
   onOpenGuide?: () => void;
   onOpenBestSellers?: () => void;
+  season?: SeasonId | null;
+  enableEffects?: boolean;
 }
 
 export function Header({
@@ -64,6 +68,8 @@ export function Header({
   onResetHome,
   onOpenGuide,
   onOpenBestSellers,
+  season = null,
+  enableEffects = false,
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<string[]>([
@@ -138,21 +144,29 @@ export function Header({
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-100 md:border-b-0">
+      <header
+        className="sticky top-0 z-30 bg-white border-b border-slate-100 md:border-b-0"
+        style={{ backgroundImage: 'var(--season-header-tint)' }}
+      >
+        <SeasonalEffects
+          season={season}
+          enabled={Boolean(enableEffects)}
+          variant="header"
+        />
         {partnerPct > 0 && (
-          <div className="bg-blue-600 text-white text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
+          <div className="relative z-10 season-accent-bg text-white text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
             حساب همکاری فعال | {toPersianDigits(partnerPct)}٪ تخفیف روی تمامی محصولات
           </div>
         )}
         {/* Desktop Row 1 / Mobile Clean Centered Brand */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-center md:justify-between gap-4">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-center md:justify-between gap-4">
           <div className="flex items-center gap-5 md:flex-1 min-w-0">
             <button
               type="button"
               onClick={onResetHome}
               className="text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
             >
-              کیس <span className="text-blue-600">لاین</span>
+              کیس <span className="season-accent-text transition-colors duration-300">لاین</span>
             </button>
 
             <div className="hidden md:flex flex-1 max-w-sm relative">
@@ -206,7 +220,7 @@ export function Header({
               <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={1.9} />
               <span
                 key={cartCount}
-                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white ${
+                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full season-accent-bg text-white text-[10px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white transition-colors duration-300 ${
                   cartCount > 0 ? 'animate-cart-bump' : ''
                 }`}
               >
@@ -217,7 +231,7 @@ export function Header({
         </div>
 
         {/* Mobile Search Bar */}
-        <div className="md:hidden px-4 pb-3">
+        <div className="relative z-10 md:hidden px-4 pb-3">
           <div className="relative">
             <Search
               className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -245,7 +259,7 @@ export function Header({
         </div>
 
         {/* Desktop Row 2: Secondary Nav Strip */}
-        <div className="hidden md:block border-y border-slate-100 bg-white">
+        <div className="relative z-10 hidden md:block border-y border-slate-100 bg-white/92 backdrop-blur-[2px]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between text-[13px] font-medium text-slate-600">
             <nav aria-label="منوی اصلی" className="flex items-center gap-5">
               <button

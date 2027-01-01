@@ -46,6 +46,10 @@ import {
   DEFAULT_HOMEPAGE_SECTIONS,
   resolveHomepageSectionProducts,
 } from './data/homepageSections';
+import {
+  DEFAULT_SEASONAL_THEME_SETTINGS,
+  resolveActiveSeason,
+} from './data/seasonalTheme';
 import { DEFAULT_STOCK_NOTICE_SETTINGS } from './data/stockNotice';
 import { useLocalStorageState } from './hooks/useLocalStorageState';
 import type {
@@ -72,6 +76,7 @@ import type {
   ProductColor,
   ProductReview,
   ReviewStatus,
+  SeasonalThemeSettings,
   ShippingSettings,
   SortOption,
   StockAlert,
@@ -189,6 +194,9 @@ export default function App() {
   const [stockNotice, setStockNotice] = useState<StockNoticeSettings>(
     DEFAULT_STOCK_NOTICE_SETTINGS
   );
+  const [seasonalTheme, setSeasonalTheme] = useState<SeasonalThemeSettings>(
+    DEFAULT_SEASONAL_THEME_SETTINGS
+  );
   const [homepageSections, setHomepageSections] = useState<
     HomepageSectionConfig[]
   >(DEFAULT_HOMEPAGE_SECTIONS);
@@ -242,6 +250,7 @@ export default function App() {
       setCardToCardInfo(data.cardToCardInfo);
       setFooterSettings(data.footerSettings);
       if (data.stockNotice) setStockNotice(data.stockNotice);
+      if (data.seasonalTheme) setSeasonalTheme(data.seasonalTheme);
       if (Array.isArray(data.homepageSections) && data.homepageSections.length > 0) {
         setHomepageSections(data.homepageSections);
       }
@@ -268,6 +277,7 @@ export default function App() {
     setGatewayConfigs(state.gatewayConfigs);
     setFooterSettings(state.footerSettings);
     if (state.stockNotice) setStockNotice(state.stockNotice);
+    if (state.seasonalTheme) setSeasonalTheme(state.seasonalTheme);
     if (Array.isArray(state.homepageSections) && state.homepageSections.length > 0) {
       setHomepageSections(state.homepageSections);
     }
@@ -376,6 +386,24 @@ export default function App() {
     () => products.filter((p) => wishlistIds.includes(p.id)),
     [products, wishlistIds]
   );
+
+  const activeSeason = useMemo(
+    () => resolveActiveSeason(seasonalTheme),
+    [seasonalTheme]
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (activeSeason) {
+      root.dataset.season = activeSeason;
+    } else {
+      delete root.dataset.season;
+    }
+    return () => {
+      delete root.dataset.season;
+    };
+  }, [activeSeason]);
 
   // Unified URL-backed Route State
   const [route, setRoute] = useState<AppRoute>(() => {
@@ -1422,6 +1450,7 @@ export default function App() {
     footerSettings,
     homepageSections,
     stockNotice,
+    seasonalTheme,
     enabledPaymentIds,
     cardToCardInfo,
     gatewayConfigs,
@@ -1445,6 +1474,7 @@ export default function App() {
         setHeroBanner(res.heroBanner);
         setFooterSettings(res.footerSettings);
         if (res.stockNotice) setStockNotice(res.stockNotice);
+        if (res.seasonalTheme) setSeasonalTheme(res.seasonalTheme);
         if (Array.isArray(res.homepageSections) && res.homepageSections.length > 0) {
           setHomepageSections(res.homepageSections);
         }
@@ -1618,6 +1648,12 @@ export default function App() {
             setStockNotice(res.stockNotice);
             setToastMessage('اطلاعیه استعلام موجودی ذخیره شد.');
           }}
+          seasonalTheme={seasonalTheme}
+          onSaveSeasonalTheme={async (next) => {
+            const res = await adminApi.saveSeasonalTheme(next);
+            setSeasonalTheme(res.seasonalTheme);
+            setToastMessage('تنظیمات تم چهارفصل روی سرور ذخیره شد.');
+          }}
           homepageSections={homepageSections}
           onSaveHomepageSections={async (next) => {
             const res = await adminApi.saveHomepageSections(next);
@@ -1718,6 +1754,8 @@ export default function App() {
               ?.scrollIntoView({ behavior: 'smooth' });
           }, 80);
         }}
+        season={activeSeason}
+        enableEffects={seasonalTheme.enableEffects}
       />
 
       <main className="flex-1">
@@ -1906,6 +1944,8 @@ export default function App() {
 
             <HeroBanner
               settings={heroBanner}
+              season={activeSeason}
+              enableEffects={seasonalTheme.enableEffects}
               onBrowseProducts={handleBrowseProducts}
             />
 

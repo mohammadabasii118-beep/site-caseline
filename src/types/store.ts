@@ -208,6 +208,16 @@ export interface StockNoticeSettings {
   displayMode: StockNoticeDisplayMode;
 }
 
+export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export type SeasonalThemeMode = 'auto' | 'manual' | 'off';
+
+export interface SeasonalThemeSettings {
+  mode: SeasonalThemeMode;
+  manualSeason: SeasonId;
+  enableEffects: boolean;
+}
+
 export type HomepageSectionId =
   | 'new_arrivals'
   | 'most_viewed'
@@ -333,6 +343,7 @@ export interface StoreBackupPayload {
   heroBanner: HeroBannerSettings;
   footerSettings: FooterSettings;
   stockNotice?: StockNoticeSettings;
+  seasonalTheme?: SeasonalThemeSettings;
   homepageSections?: HomepageSectionConfig[];
   enabledPaymentIds: PaymentMethodId[];
   cardToCardInfo: CardToCardSettings;
