@@ -3,7 +3,6 @@ import type { SeasonId } from '../types/store';
 interface SeasonalEffectsProps {
   season: SeasonId | null;
   enabled: boolean;
-  variant?: 'header' | 'hero';
 }
 
 interface ParticleSpec {
@@ -14,77 +13,84 @@ interface ParticleSpec {
   opacity: number;
 }
 
-const HEADER_PARTICLES: ParticleSpec[] = [
-  { left: '6%', size: 5, duration: '9s', delay: '0s', opacity: 0.42 },
-  { left: '22%', size: 4, duration: '11s', delay: '-3s', opacity: 0.34 },
-  { left: '41%', size: 6, duration: '10s', delay: '-6s', opacity: 0.32 },
-  { left: '63%', size: 4, duration: '12s', delay: '-1.5s', opacity: 0.38 },
-  { left: '79%', size: 5, duration: '9.5s', delay: '-5s', opacity: 0.35 },
-  { left: '93%', size: 4, duration: '11.5s', delay: '-2s', opacity: 0.3 },
+const SPRING_PETALS: ParticleSpec[] = [
+  { left: '4%', size: 8, duration: '18s', delay: '-2s', opacity: 0.36 },
+  { left: '14%', size: 6, duration: '23s', delay: '-11s', opacity: 0.28 },
+  { left: '25%', size: 9, duration: '20s', delay: '-6s', opacity: 0.32 },
+  { left: '38%', size: 7, duration: '25s', delay: '-16s', opacity: 0.26 },
+  { left: '49%', size: 8, duration: '19s', delay: '-4s', opacity: 0.3 },
+  { left: '61%', size: 6, duration: '24s', delay: '-13s', opacity: 0.26 },
+  { left: '72%', size: 9, duration: '21s', delay: '-8s', opacity: 0.34 },
+  { left: '84%', size: 7, duration: '22s', delay: '-1s', opacity: 0.28 },
+  { left: '93%', size: 6, duration: '26s', delay: '-18s', opacity: 0.25 },
 ];
 
-const HERO_PARTICLES: ParticleSpec[] = [
-  { left: '5%', size: 6, duration: '11s', delay: '0s', opacity: 0.5 },
-  { left: '16%', size: 5, duration: '13s', delay: '-4s', opacity: 0.38 },
-  { left: '29%', size: 7, duration: '12s', delay: '-7s', opacity: 0.44 },
-  { left: '43%', size: 4, duration: '14s', delay: '-2s', opacity: 0.36 },
-  { left: '57%', size: 6, duration: '10.5s', delay: '-5.5s', opacity: 0.46 },
-  { left: '71%', size: 5, duration: '13.5s', delay: '-1s', opacity: 0.36 },
-  { left: '84%', size: 7, duration: '11.5s', delay: '-8s', opacity: 0.42 },
-  { left: '94%', size: 4, duration: '12.5s', delay: '-3.5s', opacity: 0.4 },
+const AUTUMN_LEAVES: ParticleSpec[] = [
+  { left: '5%', size: 9, duration: '19s', delay: '-3s', opacity: 0.34 },
+  { left: '17%', size: 8, duration: '24s', delay: '-14s', opacity: 0.28 },
+  { left: '28%', size: 10, duration: '21s', delay: '-7s', opacity: 0.32 },
+  { left: '42%', size: 7, duration: '26s', delay: '-18s', opacity: 0.25 },
+  { left: '54%', size: 9, duration: '20s', delay: '-5s', opacity: 0.3 },
+  { left: '67%', size: 8, duration: '23s', delay: '-12s', opacity: 0.28 },
+  { left: '79%', size: 10, duration: '22s', delay: '-9s', opacity: 0.32 },
+  { left: '91%', size: 7, duration: '25s', delay: '-1s', opacity: 0.27 },
 ];
 
-export function SeasonalEffects({
-  season,
-  enabled,
-  variant = 'hero',
-}: SeasonalEffectsProps) {
-  if (!season || !enabled) return null;
+const WINTER_FLAKES: ParticleSpec[] = [
+  { left: '3%', size: 4, duration: '18s', delay: '-1s', opacity: 0.55 },
+  { left: '9%', size: 3, duration: '24s', delay: '-12s', opacity: 0.42 },
+  { left: '15%', size: 5, duration: '21s', delay: '-6s', opacity: 0.48 },
+  { left: '22%', size: 3, duration: '26s', delay: '-17s', opacity: 0.38 },
+  { left: '29%', size: 4, duration: '19s', delay: '-9s', opacity: 0.52 },
+  { left: '36%', size: 6, duration: '23s', delay: '-3s', opacity: 0.4 },
+  { left: '43%', size: 3, duration: '25s', delay: '-14s', opacity: 0.44 },
+  { left: '50%', size: 4, duration: '20s', delay: '-8s', opacity: 0.5 },
+  { left: '57%', size: 5, duration: '22s', delay: '-15s', opacity: 0.42 },
+  { left: '64%', size: 3, duration: '27s', delay: '-4s', opacity: 0.36 },
+  { left: '71%', size: 4, duration: '19s', delay: '-11s', opacity: 0.52 },
+  { left: '78%', size: 5, duration: '24s', delay: '-19s', opacity: 0.44 },
+  { left: '84%', size: 3, duration: '21s', delay: '-7s', opacity: 0.45 },
+  { left: '90%', size: 4, duration: '23s', delay: '-2s', opacity: 0.5 },
+  { left: '96%', size: 3, duration: '26s', delay: '-13s', opacity: 0.4 },
+];
 
-  const particles = variant === 'header' ? HEADER_PARTICLES : HERO_PARTICLES;
-
-  if (season === 'summer') {
-    return (
-      <div
-        aria-hidden="true"
-        className="season-effects-layer pointer-events-none absolute inset-0 overflow-hidden select-none"
-      >
-        <div
-          className={
-            variant === 'header'
-              ? 'season-sun-ray season-sun-ray-header'
-              : 'season-sun-ray season-sun-ray-hero'
-          }
-        />
-      </div>
-    );
-  }
+export function SeasonalEffects({ season, enabled }: SeasonalEffectsProps) {
+  if (!season) return null;
 
   return (
     <div
       aria-hidden="true"
-      className="season-effects-layer pointer-events-none absolute inset-0 overflow-hidden select-none"
+      className="season-bg-fixed caseline-no-print select-none"
     >
-      {particles.map((p, idx) => {
-        if (season === 'spring') {
-          return (
+      {enabled && season === 'summer' && (
+        <div className="season-particles-layer absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="season-sun-halo season-sun-halo-primary" />
+          <div className="season-sun-halo season-sun-halo-secondary" />
+        </div>
+      )}
+
+      {enabled && season === 'spring' && (
+        <div className="season-particles-layer absolute inset-0 overflow-hidden pointer-events-none">
+          {SPRING_PETALS.map((p, idx) => (
             <span
               key={idx}
               className="season-petal"
               style={{
                 left: p.left,
-                width: `${p.size + 2}px`,
-                height: `${p.size + 4}px`,
+                width: `${p.size}px`,
+                height: `${p.size + 2}px`,
                 opacity: p.opacity,
                 animationDuration: p.duration,
                 animationDelay: p.delay,
               }}
             />
-          );
-        }
+          ))}
+        </div>
+      )}
 
-        if (season === 'autumn') {
-          return (
+      {enabled && season === 'autumn' && (
+        <div className="season-particles-layer absolute inset-0 overflow-hidden pointer-events-none">
+          {AUTUMN_LEAVES.map((p, idx) => (
             <span
               key={idx}
               className={
@@ -92,31 +98,35 @@ export function SeasonalEffects({
               }
               style={{
                 left: p.left,
-                width: `${p.size + 3}px`,
-                height: `${p.size + 5}px`,
+                width: `${p.size}px`,
+                height: `${p.size + 3}px`,
                 opacity: p.opacity,
                 animationDuration: p.duration,
                 animationDelay: p.delay,
               }}
             />
-          );
-        }
+          ))}
+        </div>
+      )}
 
-        return (
-          <span
-            key={idx}
-            className="season-flake"
-            style={{
-              left: p.left,
-              width: `${p.size}px`,
-              height: `${p.size}px`,
-              opacity: p.opacity + 0.12,
-              animationDuration: p.duration,
-              animationDelay: p.delay,
-            }}
-          />
-        );
-      })}
+      {enabled && season === 'winter' && (
+        <div className="season-particles-layer absolute inset-0 overflow-hidden pointer-events-none">
+          {WINTER_FLAKES.map((p, idx) => (
+            <span
+              key={idx}
+              className="season-flake"
+              style={{
+                left: p.left,
+                width: `${p.size}px`,
+                height: `${p.size}px`,
+                opacity: p.opacity,
+                animationDuration: p.duration,
+                animationDelay: p.delay,
+              }}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

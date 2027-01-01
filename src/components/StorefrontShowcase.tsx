@@ -130,7 +130,7 @@ export function QuickHighlightsBar({
   ];
 
   return (
-    <div className="bg-white pt-5 pb-2">
+    <div className="pt-5 pb-2">
       <div className="max-w-5xl mx-auto px-4 flex items-start justify-center gap-7 sm:gap-9">
         {items.map((item, idx) => {
           const Icon = item.icon;
@@ -353,12 +353,12 @@ export function NewArrivalsSection({
     <section
       ref={reveal.ref}
       id="new-arrivals-section"
-      className={`bg-white py-8 sm:py-10 scroll-mt-20 reveal-section ${
+      className={`py-8 sm:py-10 scroll-mt-20 reveal-section ${
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-        <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
+        <h2 className="text-center text-xl sm:text-2xl font-bold season-accent-text transition-colors duration-300">
           {title}
         </h2>
 
@@ -439,17 +439,17 @@ export function MostViewedSection({
     <section
       ref={reveal.ref}
       id="most-viewed-section"
-      className={`bg-white py-9 sm:py-12 scroll-mt-20 reveal-section ${
+      className={`py-9 sm:py-12 scroll-mt-20 reveal-section ${
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <div className="flex items-center justify-center gap-3">
-          <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft" strokeWidth={1.8} />
-          <h2 className="text-xl sm:text-2xl font-bold text-blue-600">
+          <Sparkles className="w-5 h-5 season-accent-text animate-sparkle-soft" strokeWidth={1.8} />
+          <h2 className="text-xl sm:text-2xl font-bold season-accent-text transition-colors duration-300">
             {title}
           </h2>
-          <Sparkles className="w-5 h-5 text-blue-500 animate-sparkle-soft anim-delay-2" strokeWidth={1.8} />
+          <Sparkles className="w-5 h-5 season-accent-text animate-sparkle-soft anim-delay-2" strokeWidth={1.8} />
         </div>
 
         <div
@@ -525,7 +525,7 @@ export function FeaturedGalleryStrip({
   return (
     <section
       ref={reveal.ref}
-      className={`bg-white py-8 sm:py-10 reveal-section ${
+      className={`py-8 sm:py-10 reveal-section ${
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
@@ -605,8 +605,8 @@ export function BestSellersCompactBand({
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
-      <div className="rounded-3xl bg-[#F4F5F7] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
-        <h2 className="text-center text-xl sm:text-2xl font-bold text-blue-600">
+      <div className="rounded-3xl bg-[#F4F5F7]/85 backdrop-blur-[2px] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
+        <h2 className="text-center text-xl sm:text-2xl font-bold season-accent-text transition-colors duration-300">
           {title}
         </h2>
 
@@ -685,14 +685,14 @@ export function AboutFaqSection({ onOpenGuide }: AboutFaqSectionProps) {
   return (
     <section
       ref={reveal.ref}
-      className={`bg-white pt-10 pb-16 sm:pt-14 sm:pb-20 reveal-section ${
+      className={`pt-10 pb-16 sm:pt-14 sm:pb-20 reveal-section ${
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-14">
         <div className="space-y-3 text-right max-w-4xl">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-            <span className="text-blue-600">درباره</span> کیس لاین
+            <span className="season-accent-text transition-colors duration-300">درباره</span> کیس لاین
           </h2>
 
           <p className="text-sm sm:text-base text-slate-600 leading-8">

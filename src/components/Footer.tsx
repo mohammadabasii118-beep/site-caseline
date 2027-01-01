@@ -106,7 +106,7 @@ export function Footer({
   return (
     <footer
       id="footer-contact"
-      className="relative bg-[#3D3D3D] text-neutral-100 mt-auto"
+      className="relative z-10 bg-[#3D3D3D] text-neutral-100 mt-auto"
     >
       <button
         type="button"

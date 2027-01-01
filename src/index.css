@@ -16,8 +16,9 @@
     --season-glow: rgba(37, 99, 235, 0.24);
     --season-badge-bg: #EFF6FF;
     --season-badge-text: #1D4ED8;
-    --season-header-tint: linear-gradient(180deg, #FFFFFF 0%, #FFFFFF 100%);
-    --season-hero-gradient: linear-gradient(180deg, #FFFFFF 0%, #FFFFFF 100%);
+    --season-bg-tint: linear-gradient(180deg, #FFFFFF 0%, #FFFFFF 100%);
+    --season-header-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.88) 100%);
+    --season-hero-gradient: linear-gradient(180deg, transparent 0%, transparent 100%);
   }
 
   :root[data-season="spring"] {
@@ -26,8 +27,9 @@
     --season-glow: rgba(16, 185, 129, 0.28);
     --season-badge-bg: #ECFDF5;
     --season-badge-text: #047857;
-    --season-header-tint: linear-gradient(180deg, rgba(236, 253, 245, 0.72) 0%, rgba(253, 242, 248, 0.28) 65%, #FFFFFF 100%);
-    --season-hero-gradient: linear-gradient(135deg, rgba(236, 253, 245, 0.65) 0%, #FFFFFF 48%, rgba(253, 242, 248, 0.52) 100%);
+    --season-bg-tint: radial-gradient(circle at 12% 10%, rgba(244, 114, 182, 0.085) 0%, transparent 42%), radial-gradient(circle at 88% 28%, rgba(16, 185, 129, 0.09) 0%, transparent 46%), linear-gradient(180deg, #F6FDF9 0%, #FFFFFF 50%, #FDF8FA 100%);
+    --season-header-tint: linear-gradient(180deg, rgba(236, 253, 245, 0.82) 0%, rgba(255, 255, 255, 0.86) 100%);
+    --season-hero-gradient: linear-gradient(180deg, rgba(236, 253, 245, 0.35) 0%, rgba(253, 242, 248, 0.22) 60%, transparent 100%);
   }
 
   :root[data-season="summer"] {
@@ -36,8 +38,9 @@
     --season-glow: rgba(14, 165, 233, 0.28);
     --season-badge-bg: #F0F9FF;
     --season-badge-text: #0369A1;
-    --season-header-tint: linear-gradient(180deg, rgba(224, 242, 254, 0.68) 0%, rgba(240, 249, 255, 0.25) 68%, #FFFFFF 100%);
-    --season-hero-gradient: linear-gradient(135deg, rgba(224, 242, 254, 0.62) 0%, #FFFFFF 52%, rgba(254, 249, 195, 0.36) 100%);
+    --season-bg-tint: radial-gradient(circle at 86% 8%, rgba(250, 204, 21, 0.11) 0%, transparent 42%), radial-gradient(circle at 10% 34%, rgba(14, 165, 233, 0.09) 0%, transparent 48%), linear-gradient(180deg, #F2F9FE 0%, #FFFFFF 55%, #F6FBFF 100%);
+    --season-header-tint: linear-gradient(180deg, rgba(224, 242, 254, 0.78) 0%, rgba(255, 255, 255, 0.86) 100%);
+    --season-hero-gradient: linear-gradient(180deg, rgba(224, 242, 254, 0.34) 0%, rgba(254, 249, 195, 0.2) 60%, transparent 100%);
   }
 
   :root[data-season="autumn"] {
@@ -46,8 +49,9 @@
     --season-glow: rgba(217, 119, 6, 0.26);
     --season-badge-bg: #FFFBEB;
     --season-badge-text: #B45309;
-    --season-header-tint: linear-gradient(180deg, rgba(255, 251, 235, 0.78) 0%, rgba(255, 247, 237, 0.28) 68%, #FFFFFF 100%);
-    --season-hero-gradient: linear-gradient(135deg, rgba(255, 247, 237, 0.68) 0%, #FFFFFF 50%, rgba(254, 243, 199, 0.45) 100%);
+    --season-bg-tint: radial-gradient(circle at 84% 12%, rgba(245, 158, 11, 0.095) 0%, transparent 44%), radial-gradient(circle at 14% 48%, rgba(234, 88, 12, 0.065) 0%, transparent 46%), linear-gradient(180deg, #FFFBF3 0%, #FFFFFF 54%, #FFF9F2 100%);
+    --season-header-tint: linear-gradient(180deg, rgba(255, 251, 235, 0.84) 0%, rgba(255, 255, 255, 0.86) 100%);
+    --season-hero-gradient: linear-gradient(180deg, rgba(255, 247, 237, 0.4) 0%, rgba(254, 243, 199, 0.22) 60%, transparent 100%);
   }
 
   :root[data-season="winter"] {
@@ -56,8 +60,9 @@
     --season-glow: rgba(96, 165, 250, 0.28);
     --season-badge-bg: #EFF6FF;
     --season-badge-text: #1E40AF;
-    --season-header-tint: linear-gradient(180deg, rgba(239, 246, 255, 0.78) 0%, rgba(241, 245, 249, 0.35) 68%, #FFFFFF 100%);
-    --season-hero-gradient: linear-gradient(135deg, rgba(224, 242, 254, 0.52) 0%, #FFFFFF 52%, rgba(241, 245, 249, 0.68) 100%);
+    --season-bg-tint: radial-gradient(circle at 18% 12%, rgba(147, 197, 253, 0.14) 0%, transparent 45%), radial-gradient(circle at 85% 42%, rgba(203, 213, 225, 0.22) 0%, transparent 48%), linear-gradient(180deg, #F3F8FF 0%, #FFFFFF 52%, #F4F7FB 100%);
+    --season-header-tint: linear-gradient(180deg, rgba(239, 246, 255, 0.84) 0%, rgba(255, 255, 255, 0.86) 100%);
+    --season-hero-gradient: linear-gradient(180deg, rgba(224, 242, 254, 0.34) 0%, rgba(241, 245, 249, 0.3) 60%, transparent 100%);
   }
 
   html {
@@ -431,75 +436,79 @@
   background: rgba(255, 255, 255, 0.26);
 }
 
-@keyframes seasonDrift {
+@keyframes seasonFallViewport {
   0% {
-    transform: translate3d(0, -18px, 0) rotate(0deg);
+    transform: translate3d(0, -6vh, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(18px, 24vh, 0) rotate(75deg);
   }
   50% {
-    transform: translate3d(14px, 52%, 0) rotate(140deg);
+    transform: translate3d(-14px, 52vh, 0) rotate(160deg);
+  }
+  75% {
+    transform: translate3d(16px, 80vh, 0) rotate(240deg);
   }
   100% {
-    transform: translate3d(-10px, 120vh, 0) rotate(280deg);
+    transform: translate3d(-8px, 110vh, 0) rotate(320deg);
   }
 }
 
-@keyframes seasonFallLocal {
+@keyframes seasonSnowViewport {
   0% {
-    transform: translate3d(0, -14px, 0) rotate(0deg);
+    transform: translate3d(0, -6vh, 0);
+  }
+  25% {
+    transform: translate3d(14px, 24vh, 0);
   }
   50% {
-    transform: translate3d(12px, 180px, 0) rotate(125deg);
+    transform: translate3d(-10px, 52vh, 0);
+  }
+  75% {
+    transform: translate3d(12px, 80vh, 0);
   }
   100% {
-    transform: translate3d(-10px, 420px, 0) rotate(260deg);
-  }
-}
-
-@keyframes seasonSnowLocal {
-  0% {
-    transform: translate3d(0, -12px, 0);
-  }
-  50% {
-    transform: translate3d(10px, 180px, 0);
-  }
-  100% {
-    transform: translate3d(-8px, 420px, 0);
+    transform: translate3d(-6px, 110vh, 0);
   }
 }
 
 @keyframes seasonSunPulse {
   0%,
   100% {
-    opacity: 0.48;
+    opacity: 0.45;
     transform: scale(1);
   }
   50% {
     opacity: 0.78;
-    transform: scale(1.06);
+    transform: scale(1.07);
   }
 }
 
-.season-effects-layer {
+.season-bg-fixed {
+  position: fixed;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
-  contain: layout style paint;
+  overflow: hidden;
+  background: var(--season-bg-tint);
+  contain: strict;
 }
 
 .season-petal,
 .season-leaf,
 .season-flake {
   position: absolute;
-  top: -12px;
+  top: -20px;
   display: block;
   will-change: transform;
   pointer-events: none;
 }
 
 .season-petal {
-  border-radius: 75% 0 75% 0;
+  border-radius: 78% 0 78% 0;
   background: linear-gradient(135deg, #fbcfe8 0%, #f472b6 100%);
-  box-shadow: 0 0 6px rgba(244, 114, 182, 0.28);
-  animation-name: seasonFallLocal;
+  box-shadow: 0 0 8px rgba(244, 114, 182, 0.25);
+  animation-name: seasonFallViewport;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
@@ -507,7 +516,8 @@
 .season-leaf {
   border-radius: 85% 0 85% 0;
   background: linear-gradient(135deg, #fb923c 0%, #c2410c 100%);
-  animation-name: seasonFallLocal;
+  box-shadow: 0 1px 4px rgba(194, 65, 12, 0.14);
+  animation-name: seasonFallViewport;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
 }
@@ -518,34 +528,36 @@
 
 .season-flake {
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(148, 163, 184, 0.78) 0%, rgba(191, 219, 254, 0.38) 65%, transparent 100%);
-  box-shadow: 0 0 4px rgba(59, 130, 246, 0.22);
-  animation-name: seasonSnowLocal;
+  background: radial-gradient(circle, rgba(100, 116, 139, 0.48) 0%, rgba(147, 197, 253, 0.45) 55%, rgba(226, 232, 240, 0.12) 100%);
+  box-shadow: 0 0 5px rgba(59, 130, 246, 0.22);
+  animation-name: seasonSnowViewport;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
 
-.season-sun-ray {
+.season-sun-halo {
   position: absolute;
   pointer-events: none;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(253, 224, 71, 0.34) 0%, rgba(56, 189, 248, 0.14) 48%, transparent 72%);
-  animation: seasonSunPulse 7s ease-in-out infinite;
+  animation: seasonSunPulse 9s ease-in-out infinite;
   will-change: opacity, transform;
 }
 
-.season-sun-ray-header {
-  top: -120px;
-  left: -60px;
-  width: 340px;
-  height: 220px;
+.season-sun-halo-primary {
+  top: -180px;
+  right: -120px;
+  width: 560px;
+  height: 560px;
+  background: radial-gradient(circle, rgba(253, 224, 71, 0.28) 0%, rgba(56, 189, 248, 0.12) 48%, transparent 72%);
 }
 
-.season-sun-ray-hero {
-  top: -110px;
-  right: -80px;
-  width: 460px;
-  height: 460px;
+.season-sun-halo-secondary {
+  bottom: -220px;
+  left: -140px;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.18) 0%, rgba(45, 212, 191, 0.08) 52%, transparent 74%);
+  animation-delay: -4.5s;
 }
 
 .season-accent-text {
@@ -596,13 +608,13 @@
     transform: none !important;
     transition: none !important;
   }
-  .season-effects-layer {
+  .season-particles-layer {
     display: none !important;
   }
   .season-petal,
   .season-leaf,
   .season-flake,
-  .season-sun-ray {
+  .season-sun-halo {
     animation: none !important;
   }
 }

@@ -160,7 +160,7 @@ export function CatalogPageView({
   return (
     <section
       id="products-section"
-      className="bg-white min-h-[70vh] pt-5 pb-16 sm:pt-7 sm:pb-20"
+      className="min-h-[70vh] pt-5 pb-16 sm:pt-7 sm:pb-20"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Breadcrumb & SEO Heading */}

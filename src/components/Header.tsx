@@ -15,7 +15,6 @@ import type {
   CategoryDefinition,
   CategoryId,
   ProductBrand,
-  SeasonId,
 } from '../types/store';
 import type { PublicUserAccount } from '../utils/api';
 import { toPersianDigits } from '../utils/format';
@@ -24,7 +23,6 @@ import {
   getActivePartnerDiscount,
 } from '../utils/productHelpers';
 import { PWAInstallButton } from './PWAInstallButton';
-import { SeasonalEffects } from './SeasonalEffects';
 
 interface HeaderProps {
   searchQuery: string;
@@ -45,8 +43,6 @@ interface HeaderProps {
   onResetHome: () => void;
   onOpenGuide?: () => void;
   onOpenBestSellers?: () => void;
-  season?: SeasonId | null;
-  enableEffects?: boolean;
 }
 
 export function Header({
@@ -68,8 +64,6 @@ export function Header({
   onResetHome,
   onOpenGuide,
   onOpenBestSellers,
-  season = null,
-  enableEffects = false,
 }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<string[]>([
@@ -145,14 +139,9 @@ export function Header({
   return (
     <>
       <header
-        className="sticky top-0 z-30 bg-white border-b border-slate-100 md:border-b-0"
+        className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-100/80 md:border-b-0"
         style={{ backgroundImage: 'var(--season-header-tint)' }}
       >
-        <SeasonalEffects
-          season={season}
-          enabled={Boolean(enableEffects)}
-          variant="header"
-        />
         {partnerPct > 0 && (
           <div className="relative z-10 season-accent-bg text-white text-[11px] sm:text-xs font-medium py-1.5 px-4 text-center">
             حساب همکاری فعال | {toPersianDigits(partnerPct)}٪ تخفیف روی تمامی محصولات
@@ -259,7 +248,7 @@ export function Header({
         </div>
 
         {/* Desktop Row 2: Secondary Nav Strip */}
-        <div className="relative z-10 hidden md:block border-y border-slate-100 bg-white/92 backdrop-blur-[2px]">
+        <div className="relative z-10 hidden md:block border-y border-slate-100/80 bg-white/75 backdrop-blur-[2px]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between text-[13px] font-medium text-slate-600">
             <nav aria-label="منوی اصلی" className="flex items-center gap-5">
               <button

@@ -10,6 +10,7 @@ import { Footer } from './components/Footer';
 import { GuidePage } from './components/GuidePage';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
+import { SeasonalEffects } from './components/SeasonalEffects';
 import {
   AboutFaqSection,
   BestSellersCompactBand,
@@ -1714,7 +1715,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900">
+    <div className="relative min-h-screen flex flex-col bg-white text-slate-900">
+      <SeasonalEffects
+        season={activeSeason}
+        enabled={seasonalTheme.enableEffects}
+      />
       <Header
         searchQuery={searchQuery}
         onSearchChange={(val) => {
@@ -1754,11 +1759,9 @@ export default function App() {
               ?.scrollIntoView({ behavior: 'smooth' });
           }, 80);
         }}
-        season={activeSeason}
-        enableEffects={seasonalTheme.enableEffects}
       />
 
-      <main className="flex-1">
+      <main className="relative z-10 flex-1">
         <div
           key={
             route.name === 'product'
@@ -1931,7 +1934,7 @@ export default function App() {
           ))}
 
         {route.name === 'home' && !isCatalogView && (
-          <div className="bg-white">
+          <div>
             {hasLoadedStore && <StockNotice settings={stockNotice} />}
             <QuickHighlightsBar
               footerSettings={footerSettings}
@@ -1944,8 +1947,6 @@ export default function App() {
 
             <HeroBanner
               settings={heroBanner}
-              season={activeSeason}
-              enableEffects={seasonalTheme.enableEffects}
               onBrowseProducts={handleBrowseProducts}
             />
 

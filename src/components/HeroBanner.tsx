@@ -1,22 +1,14 @@
 import { ArrowLeft } from 'lucide-react';
 import heroCasesStudio from '../assets/images/hero_cases_studio_1798228826625.jpg';
 import { DEFAULT_HERO_BANNER } from '../data/shipping';
-import type { HeroBannerSettings, SeasonId } from '../types/store';
-import { SeasonalEffects } from './SeasonalEffects';
+import type { HeroBannerSettings } from '../types/store';
 
 interface HeroBannerProps {
   settings?: HeroBannerSettings;
-  season?: SeasonId | null;
-  enableEffects?: boolean;
   onBrowseProducts: () => void;
 }
 
-export function HeroBanner({
-  settings,
-  season = null,
-  enableEffects = false,
-  onBrowseProducts,
-}: HeroBannerProps) {
+export function HeroBanner({ settings, onBrowseProducts }: HeroBannerProps) {
   const banner = settings || DEFAULT_HERO_BANNER;
   const ctaLabel = banner.ctaLabel?.trim() || 'مشاهده مدل‌ها';
   const isCustomHeadline =
@@ -26,14 +18,9 @@ export function HeroBanner({
   return (
     <section
       aria-label="بنر اصلی فروشگاه کیس لاین"
-      className="relative w-full bg-white overflow-hidden"
+      className="relative w-full overflow-hidden"
       style={{ backgroundImage: 'var(--season-hero-gradient)' }}
     >
-      <SeasonalEffects
-        season={season}
-        enabled={Boolean(enableEffects)}
-        variant="hero"
-      />
       <div
         role="button"
         tabIndex={0}
