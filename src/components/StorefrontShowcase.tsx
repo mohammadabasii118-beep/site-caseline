@@ -221,10 +221,10 @@ function MinimalProductCard({
           onOpenProduct(product);
         }
       }}
-      className={`group bg-white flex flex-col h-full select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+      className={`group flex flex-col h-full select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60 ${
         bordered
-          ? 'rounded-xl border border-slate-200/85 hover:border-blue-300/80 p-2 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_14px_30px_-16px_rgba(30,58,138,0.24)]'
-          : 'px-2.5 pt-2 pb-4 transition-transform duration-300 ease-out hover:-translate-y-0.5'
+          ? 'rounded-2xl bg-white/80 backdrop-blur-sm border border-white/80 shadow-[0_6px_22px_-12px_rgba(15,23,42,0.12)] hover:bg-white/95 hover:border-slate-200/90 p-2 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.18)]'
+          : 'rounded-xl bg-white/45 hover:bg-white/75 px-2.5 pt-2 pb-4 transition-all duration-300 ease-out hover:-translate-y-0.5'
       }`}
     >
       <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-slate-50 pointer-events-none">
@@ -392,7 +392,7 @@ export function NewArrivalsSection({
             type="button"
             onClick={() => drag.scrollByStep(1)}
             aria-label="محصولات قبلی"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 bg-slate-50 hover:border-blue-300 hover:text-blue-600 text-slate-500 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-900/10 bg-white/80 backdrop-blur-sm hover:bg-white hover:text-slate-900 text-slate-600 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer shadow-sm"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -400,7 +400,7 @@ export function NewArrivalsSection({
             type="button"
             onClick={() => drag.scrollByStep(-1)}
             aria-label="محصولات بعدی"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 bg-slate-50 hover:border-blue-300 hover:text-blue-600 text-slate-500 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-900/10 bg-white/80 backdrop-blur-sm hover:bg-white hover:text-slate-900 text-slate-600 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer shadow-sm"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -482,7 +482,7 @@ export function MostViewedSection({
             type="button"
             onClick={() => drag.scrollByStep(1)}
             aria-label="محصولات قبلی"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 bg-slate-50 hover:border-blue-300 hover:text-blue-600 text-slate-500 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-900/10 bg-white/80 backdrop-blur-sm hover:bg-white hover:text-slate-900 text-slate-600 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer shadow-sm"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -490,7 +490,7 @@ export function MostViewedSection({
             type="button"
             onClick={() => drag.scrollByStep(-1)}
             aria-label="محصولات بعدی"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 bg-slate-50 hover:border-blue-300 hover:text-blue-600 text-slate-500 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-900/10 bg-white/80 backdrop-blur-sm hover:bg-white hover:text-slate-900 text-slate-600 inline-flex items-center justify-center transition-colors active:scale-95 cursor-pointer shadow-sm"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -605,7 +605,7 @@ export function BestSellersCompactBand({
         reveal.isVisible ? 'is-visible' : ''
       }`}
     >
-      <div className="rounded-3xl bg-[#F4F5F7]/85 backdrop-blur-[2px] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
+      <div className="rounded-3xl bg-white/55 backdrop-blur-md border border-white/70 shadow-[0_8px_30px_-18px_rgba(15,23,42,0.12)] px-3.5 py-7 sm:px-8 sm:py-10 space-y-5 sm:space-y-6">
         <h2 className="text-center text-xl sm:text-2xl font-bold season-accent-text transition-colors duration-300">
           {title}
         </h2>
@@ -616,7 +616,7 @@ export function BestSellersCompactBand({
               key={`best-${product.id}`}
               type="button"
               onClick={() => onOpenProduct(product)}
-              className="group bg-white rounded-2xl p-2.5 sm:p-3 flex items-center gap-3.5 text-right transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_12px_26px_-12px_rgba(30,58,138,0.22)] active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="group bg-white/85 hover:bg-white rounded-2xl border border-white/80 p-2.5 sm:p-3 flex items-center gap-3.5 text-right transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_12px_26px_-12px_rgba(15,23,42,0.18)] active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60"
             >
               <div className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-slate-50 shrink-0">
                 <ProductVisual

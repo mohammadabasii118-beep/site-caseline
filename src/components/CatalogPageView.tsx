@@ -463,7 +463,7 @@ export function CatalogPageView({
               return (
                 <article
                   key={product.id}
-                  className="group relative bg-white rounded-2xl transition-all duration-200 hover:z-20 hover:shadow-[0_14px_40px_-10px_rgba(15,23,42,0.18)]"
+                  className="group relative bg-white/80 backdrop-blur-sm border border-white/80 rounded-2xl shadow-[0_6px_22px_-12px_rgba(15,23,42,0.1)] transition-all duration-200 hover:z-20 hover:bg-white/95 hover:shadow-[0_14px_40px_-10px_rgba(15,23,42,0.16)]"
                 >
                   <div
                     role="button"
